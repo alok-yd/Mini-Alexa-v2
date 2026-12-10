@@ -1,0 +1,53 @@
+name: Expand Mini Alexa source and verify
+on:
+  push:
+    branches: [feat/complete-mini-alexa-rebuild]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  expand-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/complete-mini-alexa-rebuild
+          fetch-depth: 0
+      - name: Expand complete source archive
+        run: |
+          test -f .source/mini-alexa-source.tar.xz
+          mkdir -p /tmp/mini-alexa-source
+          tar -xJf .source/mini-alexa-source.tar.xz -C /tmp/mini-alexa-source
+          rsync -a --delete --exclude='.git/' --exclude='.source/' /tmp/mini-alexa-source/Mini-Alexa-v2/ ./
+          rm -rf .source
+          mkdir -p .github/workflows
+          cat > .github/workflows/ci.yml <<'YAML'
+          name: Verify Mini Alexa
+          on:
+            push:
+              branches: [main, "feat/**"]
+            pull_request:
+              branches: [main]
+          permissions:
+            contents: read
+          jobs:
+            build:
+              runs-on: ubuntu-latest
+              steps:
+                - uses: actions/checkout@v4
+                - uses: actions/setup-node@v4
+                  with:
+                    node-version: 22
+                - run: npm install --no-audit --no-fund
+                - run: npm run build
+          YAML
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Rebuild Mini Alexa v2 with complete source"
+          git push origin HEAD:feat/complete-mini-alexa-rebuild
+      - name: Install dependencies and run production build
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
