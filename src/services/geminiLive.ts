@@ -1,4 +1,4 @@
-import { GoogleGenAI, Modality } from '@google/genai';
+import { GoogleGenAI, Modality, Type } from '@google/genai';
 import type { AvatarSettings, VoiceLiveCallbacks } from '../types';
 
 const DEFAULT_MODEL = 'gemini-3.8-live';
@@ -114,19 +114,19 @@ export class GeminiLiveService {
             {
               name: 'search_youtube',
               description: 'Find YouTube videos matching the user query. Return a link the user can open.',
-              parameters: { type: 'OBJECT', properties: { query: { type: 'STRING' } }, required: ['query'] },
+              parameters: { type: Type.OBJECT, properties: { query: { type: Type.STRING } }, required: ['query'] },
             },
             {
               name: 'open_url',
               description: 'Prepare a safe HTTP or HTTPS website link requested by the user. The UI will show a clickable link.',
-              parameters: { type: 'OBJECT', properties: { url: { type: 'STRING' } }, required: ['url'] },
+              parameters: { type: Type.OBJECT, properties: { url: { type: Type.STRING } }, required: ['url'] },
             },
             {
               name: 'set_reminder',
               description: 'Create a reminder in the browser. Duration is in minutes from now.',
               parameters: {
-                type: 'OBJECT',
-                properties: { task: { type: 'STRING' }, delay_minutes: { type: 'NUMBER' } },
+                type: Type.OBJECT,
+                properties: { task: { type: Type.STRING }, delay_minutes: { type: Type.NUMBER } },
                 required: ['task', 'delay_minutes'],
               },
             },
@@ -147,7 +147,7 @@ export class GeminiLiveService {
         },
       });
 
-      this.session = session as SessionLike;
+      this.session = session as unknown as SessionLike;
       this.connected = true;
       await this.startRecorder();
       this.callbacks.onStateChange('connected');
