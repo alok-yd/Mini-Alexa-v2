@@ -2,6 +2,8 @@ name: Expand Mini Alexa source and verify
 on:
   push:
     branches: [feat/complete-mini-alexa-rebuild]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write
