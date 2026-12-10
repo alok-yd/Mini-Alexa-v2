@@ -1,4 +1,4 @@
-name: Expand Mini Alexa source and verify
+name: Build Mini Alexa source
 on:
   push:
     branches: [feat/complete-mini-alexa-rebuild]
@@ -8,7 +8,7 @@ on:
 permissions:
   contents: write
 jobs:
-  expand-and-build:
+  rebuild-source:
     runs-on: ubuntu-latest
     steps:
       - name: Check out feature branch
@@ -21,35 +21,18 @@ jobs:
           test -f .source/mini-alexa-source.tar.xz
           mkdir -p /tmp/mini-alexa-source
           tar -xJf .source/mini-alexa-source.tar.xz -C /tmp/mini-alexa-source
-          rsync -a --delete --exclude='.git/' --exclude='.source/' /tmp/mini-alexa-source/Mini-Alexa-v2/ ./
+          rsync -a --delete --exclude='.git/' --exclude='.source/' --exclude='.github/' /tmp/mini-alexa-source/Mini-Alexa-v2/ ./
           rm -rf .source
-          mkdir -p .github/workflows
-          cat > .github/workflows/ci.yml <<'YAML'
-          name: Verify Mini Alexa
-          on:
-            push:
-              branches: [main, "feat/**"]
-            pull_request:
-              branches: [main]
-          permissions:
-            contents: read
-          jobs:
-            build:
-              runs-on: ubuntu-latest
-              steps:
-                - uses: actions/checkout@v4
-                - uses: actions/setup-node@v4
-                  with:
-                    node-version: 22
-                - run: npm install --no-audit --no-fund
-                - run: npm run build
-          YAML
+      - name: Commit expanded application source
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Rebuild Mini Alexa v2 with complete source"
-          git push origin HEAD:feat/complete-mini-alexa-rebuild
-      - name: Install dependencies and run production build
-        run: |
-          npm install --no-audit --no-fund
-          npm run build
+          if ! git diff --cached --quiet; then
+            git commit -m "Rebuild Mini Alexa v2 with complete source"
+            git push origin HEAD:feat/complete-mini-alexa-rebuild
+          fi
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Verify production build
+        run: npm run build
