@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   Camera, CameraOff, Check, ChevronDown, CircleHelp, ExternalLink,
-  Mic, MicOff, RotateCcw, Settings, ShieldCheck, Sparkles, X,
+  ClipboardList, Mic, MicOff, RotateCcw, Settings, ShieldCheck, Sparkles, X,
 } from 'lucide-react';
 import { BrowserCoreService, getBrowserVoices } from './services/browserCore';
 import { GeminiLiveService } from './services/geminiLive';
@@ -10,6 +10,7 @@ import { createReminder, dismissReminder, getPendingReminders, initReminderSched
 import { deleteMedia, getMedia, loadSettings, saveMedia, saveSettings } from './lib/storage';
 import { formatBytes } from './lib/format';
 import { YouTubePanel } from './components/YouTubePanel';
+import { ProductivityPanel } from './components/ProductivityPanel';
 import type { ActionOutcome, AssistantStatus, AvatarSettings, ChatMessage, MediaControlAction, ReminderItem, YouTubeVideo } from './types';
 
 const GEMINI_VOICES = [
@@ -245,6 +246,7 @@ export default function App() {
   const [inputLevel, setInputLevel] = useState(0);
   const [outputLevel, setOutputLevel] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [productivityOpen, setProductivityOpen] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [portraitUrl, setPortraitUrl] = useState<string | null>(null);
@@ -622,7 +624,7 @@ export default function App() {
       <div className="ambient-glow glow-left" /><div className="ambient-glow glow-right" />
       <header className="topbar">
         <div className="brand-lockup"><div className="brand-mark"><Mic size={17} /></div><div><div className="brand-name">MINI ALEXA</div><div className="brand-subtitle">GEMINI POWERED ASSISTANT</div></div></div>
-        <div className="topbar-actions"><div className="secure-chip"><ShieldCheck size={13} /> PRIVATE SESSION</div><button className="settings-trigger" onClick={() => setSettingsOpen(true)}><Settings size={17} /><span>Settings</span></button></div>
+        <div className="topbar-actions"><div className="secure-chip"><ShieldCheck size={13} /> PRIVATE SESSION</div><button className="settings-trigger" onClick={() => setProductivityOpen(true)}><ClipboardList size={16} /><span>Workspace</span></button><button className="settings-trigger" onClick={() => setSettingsOpen(true)}><Settings size={17} /><span>Settings</span></button></div>
       </header>
 
       <section className="main-workspace">
@@ -687,6 +689,8 @@ export default function App() {
       {reminders.length ? <div className="reminder-drawer"><div className="reminder-title">UPCOMING REMINDERS <span>{reminders.length}</span></div>{reminders.slice(0, 3).map((item) => <div className="reminder-item" key={item.id}><div><strong>{item.task}</strong><small>{new Date(item.dueAt).toLocaleString()}</small></div><button onClick={() => handleDismissReminder(item)} aria-label="Dismiss reminder"><X size={13} /></button></div>)}</div> : null}
 
       <footer className="footer-note">Mini Alexa v4.0 <span>·</span> Voice, vision, actions and media assistant</footer>
+
+      {productivityOpen ? <ProductivityPanel onClose={() => setProductivityOpen(false)} /> : null}
 
       {settingsOpen ? <SettingsPanel
         settings={settings} onChange={updateSettings} onClose={() => setSettingsOpen(false)}
