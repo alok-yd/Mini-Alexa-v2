@@ -7,7 +7,7 @@ import {
 import { BrowserCoreService, getBrowserVoices } from './services/browserCore';
 import { GeminiLiveService } from './services/geminiLive';
 import { createReminder, dismissReminder, getPendingReminders, initReminderScheduler } from './lib/reminders';
-import { deleteMedia, getMedia, loadSettings, saveMedia, saveSettings } from './lib/storage';
+import { deleteMedia, getMedia, loadSettings, saveSettings } from './lib/storage';
 import { formatBytes } from './lib/format';
 import { YouTubePanel } from './components/YouTubePanel';
 import { ProductivityPanel } from './components/ProductivityPanel';
