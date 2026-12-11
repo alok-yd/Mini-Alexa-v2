@@ -77,7 +77,7 @@ export function ProductivityPanel({ onClose, onYouTubeSearch, onMediaControl, on
   const [memoryApproved, setMemoryApproved] = useState(false);
   const [workflowName, setWorkflowName] = useState('');
   const [workflowDescription, setWorkflowDescription] = useState('');
-  const [workflowSteps, setWorkflowSteps] = useState('[\\n  { "id": "step-1", "action": "list_tasks", "args": {} }\\n]');
+  const [workflowSteps, setWorkflowSteps] = useState('[\n  { "id": "step-1", "action": "list_tasks", "args": {} }\n]');
   const [workflowRunningId, setWorkflowRunningId] = useState<string | null>(null);
   const [workflowResults, setWorkflowResults] = useState<Record<string, WorkflowStepResult[]>>({});
   const [workflowHistory, setWorkflowHistory] = useState<Record<string, WorkflowExecution[]>>({});
