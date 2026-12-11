@@ -48,7 +48,7 @@ export function routeNaturalLanguageCommand(input: string): RoutedCommand | null
 
   const openMatch = text.match(/^(?:open|launch|visit|go to|navigate to)\s+(.+)$/i);
   if (openMatch?.[1]) {
-    const target = cleanText(openMatch[1]).replace(/^the\s+/i, '').replace(/^my\s+/i, '').toLowerCase();
+    const target = cleanText(openMatch[1]).replace(/^the\s+/i, '').replace(/^my\s+/i, '').replace(/\s+(?:app|website|site)$/i, '').toLowerCase();
     const known = WEBSITES[target];
     if (known) return { kind: 'website.open', ...known };
 
