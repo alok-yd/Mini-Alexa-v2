@@ -190,7 +190,7 @@ async function handleChat(request, response) {
       return sendJson(response, 413, { error: 'Message is too long. Please keep it under 8,000 characters.' });
     }
 
-    const result = await generateAssistantResponse({ message, apiKey });
+    const result = await generateAssistantResponse({ message, apiKey, disableTools: body.disableTools === true });
     return sendJson(response, 200, result);
   } catch (error) {
     console.error('Gemini text/action response failed:', error);
