@@ -267,6 +267,7 @@ async function handleWorkflows(request, response, parts, readJsonBody, sendJson,
     const name = cleanString(body.name, 160, 'Workflow name', true);
     const description = cleanString(body.description ?? '', 2000, 'Description') || '';
     const definition = parseObject(body.definition ?? {}, 'Workflow definition');
+    validateWorkflowSteps(definition);
     const result = await db.query(
       'INSERT INTO automation_workflows (id,name,description,definition) VALUES ($1,$2,$3,$4) RETURNING *',
       [randomUUID(), name, description, definition],
