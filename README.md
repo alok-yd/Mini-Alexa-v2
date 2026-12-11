@@ -130,7 +130,7 @@ The server exposes `GET /health` for Render health checks and serves the fronten
 - Camera input is sent only when the camera is enabled and Gemini Neural is connected. Turn the camera off to stop capture.
 - Custom portraits and videos are stored locally in IndexedDB and are not uploaded to our backend. Clearing browser site data removes them.
 - Without private storage, local reminders are stored on the device and fire while the app page is open. With private storage connected, assistant-created reminders are stored in PostgreSQL. Background browser push requires VAPID keys, a browser subscription, notification permission and an always-on Render process.
-- Workflow definitions can be saved and previewed; preview is non-executing. Dependency-aware autonomous execution, retry/cancel controls and workflow history UI are not enabled in this release.
+- Workflow definitions can be saved, validated, previewed and run sequentially with dependencies, read-only retry policies, per-step results, user cancellation between steps and persistent execution history. Scheduled workflow triggers, parallel execution and autonomous AI-generated saved workflows are not included yet.
 - Autonomous workflow execution, Windows volume/dark-mode control, screenshot capture and arbitrary file/process access are not included. The Tauri companion is a starter Windows build that must be compiled and paired locally. Google Calendar/Gmail require your OAuth credentials and consent; push notifications require VAPID keys and an always-on Render process for dependable timing.
 - Uploaded video is an optional prerecorded animation. This version does not synthesize new lip movements from generated audio.
 
