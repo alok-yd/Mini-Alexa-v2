@@ -44,3 +44,26 @@ export interface VoiceLiveCallbacks {
   onError: (error: string) => void;
   onToolAction: (label: string, url?: string) => void;
 }
+
+
+export type MediaControlAction = 'play' | 'pause' | 'resume' | 'stop' | 'next' | 'volume_up' | 'volume_down' | 'mute' | 'unmute';
+
+export interface YouTubeVideo {
+  videoId: string;
+  title: string;
+  channelTitle: string;
+  thumbnail: string;
+  url: string;
+}
+
+export interface ActionOutcome {
+  success: boolean;
+  message: string;
+  url?: string;
+}
+
+export type RoutedCommand =
+  | { kind: 'youtube.search'; query: string; autoplay: boolean }
+  | { kind: 'youtube.control'; action: MediaControlAction }
+  | { kind: 'website.open'; label: string; url: string }
+  | { kind: 'reminder.create'; task: string; delayMinutes: number };
