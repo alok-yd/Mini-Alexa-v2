@@ -1,0 +1,40 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /private/{documentId} {
+        allow read, create, update, delete: if isOwner(uid)
+          && documentId == 'assistant-settings';
+      }
+
+      match /messages/{messageId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly([
+            'id', 'role', 'text', 'createdAt', 'actionUrl', 'updatedAt'
+          ])
+          && request.resource.data.keys().hasAll([
+            'id', 'role', 'text', 'createdAt', 'updatedAt'
+          ])
+          && request.resource.data.id == messageId
+          && request.resource.data.role in ['user', 'assistant', 'system']
+          && request.resource.data.text is string
+          && request.resource.data.text.size() <= 12000
+          && request.resource.data.createdAt is int;
+      }
+    }
+  }
+}
