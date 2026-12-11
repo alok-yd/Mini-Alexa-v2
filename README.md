@@ -194,3 +194,28 @@ public/
 - [ ] Configure VAPID keys and test browser push notifications.
 - [ ] Build and pair the Windows Tauri companion; test app launch and workspace opening.
 - [ ] Review Google API usage and configure quotas/limits.
+
+## Saved workflow step format
+
+Create workflows in Workspace → Workflows as a JSON array. Each action is validated against the shared action registry when the workflow is saved and previewed.
+
+```json
+[
+  {
+    "id": "step-1",
+    "action": "list_tasks",
+    "args": {}
+  },
+  {
+    "id": "step-2",
+    "action": "create_task",
+    "args": {
+      "title": "Revise operating systems",
+      "priority": "high"
+    },
+    "depends_on": ["step-1"]
+  }
+]
+```
+
+Supported steps include the registered task/note/memory tools, reminders, YouTube/media, authorized browser operations, Calendar/Gmail, and paired desktop actions. Use `retries` (0–2) only for read-only actions; use `continue_on_error: true` to allow independent later steps to proceed after a failure. Dependencies must refer to earlier steps. The browser tab must remain open while the client-side workflow runs. Each workflow requires a top-level user confirmation and sensitive actions may show their own confirmation as well.
