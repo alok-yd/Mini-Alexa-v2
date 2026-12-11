@@ -200,6 +200,11 @@ export const ACTION_TOOL_DECLARATIONS = Object.freeze([
     },
   },
   {
+    name: 'list_approved_memories',
+    description: 'Read the user-approved persistent memories in the connected private Productivity Hub. Use this when the user asks what Mini Alexa remembers or when an approved memory is clearly relevant to their request.',
+    parametersJsonSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'save_approved_memory',
     description: 'Save a memory only after a browser confirmation explicitly approves saving it.',
     parametersJsonSchema: {
@@ -367,6 +372,10 @@ export function normalizeActionCall(name, input) {
     const draftId = typeof input.draft_id === 'string' ? input.draft_id.trim().slice(0, 256) : '';
     if (!draftId) return null;
     return { name, args: { draft_id: draftId }, requiresClient: true };
+  }
+
+  if (name === 'list_approved_memories') {
+    return { name, args: {}, requiresClient: true };
   }
 
   if (name === 'save_approved_memory') {
