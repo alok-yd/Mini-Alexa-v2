@@ -1,8 +1,8 @@
 import { GoogleGenAI, Modality, Type } from '@google/genai';
-import type { AvatarSettings, VoiceLiveCallbacks } from '../types';
+import type { AvatarSettings, MediaControlAction, VoiceLiveCallbacks } from '../types';
 
 const DEFAULT_MODEL = 'gemini-3.8-live';
-const SYSTEM_INSTRUCTION = `You are Mini Alexa, a capable, friendly, voice-first personal AI assistant. Be clear, natural, and concise unless the user asks for detail. You can use tools to prepare YouTube searches, safe website links, and local reminders. Never claim an action succeeded unless the tool result confirms it. For URL requests, provide the safe link so the user can open it. When camera frames are provided, answer only from what is reasonably visible and mention uncertainty. Tool policy: if a tool returns an error or no result, explain it instead of trying variations. Never make more than two consecutive tool calls without speaking to the user.`;
+const SYSTEM_INSTRUCTION = `You are Mini Alexa v3.0, a capable, friendly, voice-first AI assistant. Understand natural requests and use the available tools for real browser-side actions. For requests to play music or videos, call search_youtube with a concise search query; do not merely say you cannot play media. For requests to open a website, call open_url with its HTTPS URL. For pause, resume, stop, next, mute, unmute or volume commands, call control_media. For reminders, use set_reminder. Never claim a task is complete until a tool result confirms it. A prepared link is not the same as opening an app. Playback may require the user to press Play because browsers can block autoplay. When camera frames are provided, answer only from what is reasonably visible and mention uncertainty. If a tool returns an error, explain the actual limitation and offer the supported fallback.`;
 
 type SessionLike = {
   sendRealtimeInput: (input: Record<string, unknown>) => void;
@@ -137,8 +137,23 @@ export class GeminiLiveService {
               tools: [{ functionDeclarations: [
                 {
                   name: 'search_youtube',
-                  description: 'Find YouTube videos matching the user query. Return a link the user can open.',
-                  parameters: { type: Type.OBJECT, properties: { query: { type: Type.STRING } }, required: ['query'] },
+                  description: 'Search YouTube for the song, music, playlist or video the user requested and load the best matching result in the in-app player.',
+                  parameters: {
+                    type: Type.OBJECT,
+                    properties: { query: { type: Type.STRING }, autoplay: { type: Type.BOOLEAN } },
+                    required: ['query'],
+                  },
+                },
+                {
+                  name: 'control_media',
+                  description: 'Control the currently loaded YouTube player. Use only for a current video or song.',
+                  parameters: {
+                    type: Type.OBJECT,
+                    properties: {
+                      action: { type: Type.STRING, enum: ['play', 'pause', 'resume', 'stop', 'next', 'volume_up', 'volume_down', 'mute', 'unmute'] },
+                    },
+                    required: ['action'],
+                  },
                 },
                 {
                   name: 'open_url',
@@ -269,10 +284,21 @@ export class GeminiLiveService {
 
   private async runTool(name: string, args: Record<string, unknown>): Promise<{ response: Record<string, unknown>; label: string; url?: string }> {
     if (name === 'search_youtube') {
-      const query = String(args.query || '').trim().slice(0, 240);
-      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+      const query = String(args.query || '').trim().slice(0, 120);
       if (!query) return { response: { status: 'invalid_argument', retryable: false, message: 'A YouTube search query is required.' }, label: 'YouTube search needs a query.' };
-      return { response: { status: 'ok', retryable: false, message: 'YouTube search link prepared.' }, label: `YouTube search: ${query}`, url };
+      const outcome = await this.callbacks.onYouTubeSearch(query, args.autoplay !== false);
+      return {
+        response: { status: outcome.success ? 'ok' : 'error', retryable: false, message: outcome.message },
+        label: outcome.message,
+        url: outcome.url,
+      };
+    }
+    if (name === 'control_media') {
+      const allowed: MediaControlAction[] = ['play', 'pause', 'resume', 'stop', 'next', 'volume_up', 'volume_down', 'mute', 'unmute'];
+      const action = String(args.action || '') as MediaControlAction;
+      if (!allowed.includes(action)) return { response: { status: 'invalid_argument', retryable: false, message: 'Unsupported media control action.' }, label: 'That media control is not supported.' };
+      const outcome = this.callbacks.onMediaControl(action);
+      return { response: { status: outcome.success ? 'ok' : 'error', retryable: false, message: outcome.message }, label: outcome.message, url: outcome.url };
     }
     if (name === 'open_url') {
       const raw = String(args.url || '');
