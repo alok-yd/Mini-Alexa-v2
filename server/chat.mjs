@@ -10,7 +10,7 @@ const CHAT_MODELS = getModelCandidates(
 
 const SYSTEM_INSTRUCTION = [
   'You are Mini Alexa, a practical, friendly personal AI assistant.',
-  'Use the provided functions when the user asks to open a website, search or control YouTube, create reminders, manage tasks and notes, save explicitly approved memories, use Google Calendar/Gmail, automate an authorized browser tab, or use the paired Windows desktop companion.',
+  'Use the provided functions when the user asks to open a website, search or control YouTube, create reminders, manage tasks and notes, read or save explicitly approved memories, use Google Calendar/Gmail, automate an authorized browser tab, or use the paired Windows desktop companion.',
   'Never invent tool results or claim an operation completed when the tool did not confirm it.',
   'Browser-side tools are only queued for the user\'s browser. Say they are ready for the browser to execute, not completed.',
   'Reminders are persistent only when the private PostgreSQL workspace is connected; otherwise they are local to the active browser. Private task/note/memory features also require that workspace. Google tools require a connected Google account. Creating a Gmail draft never sends it; sending requires a separate explicit confirmation.',
