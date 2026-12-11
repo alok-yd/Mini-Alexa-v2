@@ -12,6 +12,41 @@ export interface ActionExecutionResult {
   success: boolean;
   message: string;
   url?: string;
+  data?: Record<string, unknown>;
+}
+
+function requestExtension(action: string, args: Record<string, unknown> = {}): Promise<ActionExecutionResult> {
+  return new Promise((resolve) => {
+    const requestId = crypto.randomUUID();
+    let finished = false;
+    const finish = (result: ActionExecutionResult) => {
+      if (finished) return;
+      finished = true;
+      window.removeEventListener('message', listener);
+      window.clearTimeout(timeout);
+      resolve(result);
+    };
+    const listener = (event: MessageEvent) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const payload = event.data;
+      if (payload?.source !== 'mini-alexa-extension' || payload?.type !== 'MINI_ALEXA_EXTENSION_RESPONSE' || payload.requestId !== requestId) return;
+      finish(payload.response && typeof payload.response === 'object'
+        ? payload.response as ActionExecutionResult
+        : { success: false, message: 'The browser extension returned an invalid response.' });
+    };
+    const timeout = window.setTimeout(() => finish({
+      success: false,
+      message: 'The Mini Alexa browser extension did not respond. Install it and authorize a website tab from its popup.',
+    }), 10_000);
+    window.addEventListener('message', listener);
+    window.postMessage({
+      source: 'mini-alexa-app',
+      type: 'MINI_ALEXA_EXTENSION_REQUEST',
+      requestId,
+      action,
+      args,
+    }, window.location.origin);
+  });
 }
 
 /** Run a validated action in the browser environment. Model output is always revalidated. */
@@ -25,10 +60,16 @@ export async function executeClientAction(
 
   switch (action.name) {
     case 'open_url': {
+      const extensionResult = await requestExtension('open_url', action.args);
+      if (extensionResult.success) return extensionResult;
       const url = action.args.url;
       const label = new URL(url).hostname;
       callbacks.onActionLink(`Open ${label}`, url);
-      return { success: true, message: `Prepared a safe link to ${label}. Select Open to navigate.`, url };
+      return {
+        success: true,
+        message: `The browser companion is unavailable, so I prepared a safe link to ${label}. Select Open to navigate.`,
+        url,
+      };
     }
     case 'search_youtube': {
       const result = await callbacks.onYouTubeSearch(action.args.query, action.args.autoplay);
@@ -47,6 +88,21 @@ export async function executeClientAction(
         success: true,
         message: `Created a browser reminder for “${action.args.task}”. It will notify while this browser app is active.`,
       };
+    }
+    case 'browser_active_tab':
+    case 'browser_list_tabs':
+    case 'browser_close_tab':
+    case 'browser_switch_tab':
+    case 'browser_read_page':
+    case 'browser_scroll_page':
+    case 'browser_find_text':
+    case 'browser_click_text':
+    case 'browser_fill_field': {
+      const result = await requestExtension(action.name, action.args as Record<string, unknown>);
+      if (!result.success && result.message.includes('extension did not respond')) {
+        return { ...result, message: 'Browser automation needs the Mini Alexa extension. Install extension/chrome, then authorize the target website from the extension popup.' };
+      }
+      return result;
     }
     default:
       return { success: false, message: 'This action is not available in the browser client.' };
