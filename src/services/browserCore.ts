@@ -1,4 +1,5 @@
-import { safeHttpUrl } from '../lib/format';
+import { routeNaturalLanguageCommand } from './commandRouter';
+import type { ActionOutcome, MediaControlAction } from '../types';
 
 export interface BrowserCoreCallbacks {
   onStateChange: (state: 'ready' | 'listening' | 'speaking' | 'error') => void;
@@ -6,6 +7,8 @@ export interface BrowserCoreCallbacks {
   onError: (message: string) => void;
   onVolumeChange: (level: number) => void;
   onActionLink: (label: string, url: string) => void;
+  onYouTubeSearch: (query: string, autoplay: boolean) => Promise<ActionOutcome>;
+  onMediaControl: (action: MediaControlAction) => ActionOutcome;
 }
 
 type RecognitionAlternative = { transcript: string };
@@ -33,6 +36,7 @@ export class BrowserCoreService {
   private language: string;
   private active = false;
   private isSpeaking = false;
+  private responding = false;
 
   constructor(options: { callbacks: BrowserCoreCallbacks; voiceName: string; speed: number; language: string }) {
     this.callbacks = options.callbacks;
@@ -74,7 +78,7 @@ export class BrowserCoreService {
       }
     };
     recognition.onend = () => {
-      if (this.active && !this.isSpeaking) {
+      if (this.active && !this.isSpeaking && !this.responding) {
         try { recognition.start(); } catch { /* browser may still be completing a previous recognition cycle */ }
       }
     };
@@ -82,54 +86,49 @@ export class BrowserCoreService {
     recognition.start();
   }
 
+  private async executeRoutedCommand(prompt: string): Promise<boolean> {
+    const command = routeNaturalLanguageCommand(prompt);
+    if (!command) return false;
+
+    let outcome: ActionOutcome;
+    switch (command.kind) {
+      case 'youtube.search':
+        outcome = await this.callbacks.onYouTubeSearch(command.query, command.autoplay);
+        if (outcome.url) this.callbacks.onActionLink(`YouTube results: ${command.query}`, outcome.url);
+        break;
+      case 'youtube.control':
+        outcome = this.callbacks.onMediaControl(command.action);
+        break;
+      case 'website.open':
+        this.callbacks.onActionLink(`Open ${command.label}`, command.url);
+        outcome = { success: true, message: `I prepared a link for ${command.label}. Use the Open link action to visit it.`, url: command.url };
+        break;
+      case 'reminder.create': {
+        const dueAt = Date.now() + command.delayMinutes * 60_000;
+        window.dispatchEvent(new CustomEvent('mini-alexa:create-reminder', {
+          detail: { task: command.task, dueAt },
+        }));
+        outcome = { success: true, message: `Reminder set for ${command.task} in ${command.delayMinutes} minutes.` };
+        break;
+      }
+    }
+
+    this.callbacks.onCaption(outcome.message, 'assistant');
+    this.speak(outcome.message);
+    return true;
+  }
+
   private async respond(prompt: string): Promise<void> {
+    if (this.responding) return;
+    this.responding = true;
     this.isSpeaking = true;
     this.recognition?.stop();
     this.callbacks.onCaption(prompt, 'user');
     this.callbacks.onStateChange('speaking');
 
-    const youtubeMatch = prompt.match(/(?:search|find|look up).{0,24}youtube.{0,12}(?:for|about)?\s+(.+)/i)
-      || prompt.match(/youtube\s+(?:search|videos?)\s+(?:for|about)?\s+(.+)/i);
-    if (youtubeMatch?.[1]) {
-      const query = youtubeMatch[1].trim().replace(/[.!?]+$/, '');
-      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
-      this.callbacks.onActionLink(`YouTube search: ${query}`, url);
-      this.callbacks.onCaption(`I prepared a YouTube search for ${query}.`, 'assistant');
-      this.speak(`I prepared a YouTube search for ${query}.`);
-      return;
-    }
-
-    const openMatch = prompt.match(/(?:open|visit|go to)\s+((?:https?:\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s]*)?)/i);
-    if (openMatch?.[1]) {
-      const candidate = openMatch[1].replace(/[),.!?]+$/, '');
-      const normalized = /^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`;
-      const url = safeHttpUrl(normalized);
-      if (url) {
-        this.callbacks.onActionLink(`Open ${new URL(url).hostname}`, url);
-        this.callbacks.onCaption(`I prepared a safe link to ${new URL(url).hostname}.`, 'assistant');
-        this.speak(`I prepared a safe link to ${new URL(url).hostname}.`);
-        return;
-      }
-    }
-
-    const reminderBefore = prompt.match(/remind me to\s+(.+?)\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?|days?)/i);
-    const reminderAfter = prompt.match(/remind me\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?|days?)\s+to\s+(.+)/i);
-    if (reminderBefore || reminderAfter) {
-      const task = String(reminderBefore?.[1] || reminderAfter?.[3] || '').trim();
-      const amount = Number(reminderBefore?.[2] || reminderAfter?.[1]);
-      const unit = String(reminderBefore?.[3] || reminderAfter?.[2] || '').toLowerCase();
-      const multiplier = unit.startsWith('day') ? 1440 : unit.startsWith('hour') || unit.startsWith('hr') ? 60 : 1;
-      const delayMinutes = amount * multiplier;
-      if (task && Number.isFinite(delayMinutes) && delayMinutes > 0 && delayMinutes <= 30 * 24 * 60) {
-        const dueAt = Date.now() + delayMinutes * 60_000;
-        window.dispatchEvent(new CustomEvent('mini-alexa:create-reminder', { detail: { task, dueAt } }));
-        this.callbacks.onCaption(`I set a reminder for ${task}.`, 'assistant');
-        this.speak(`I set a reminder for ${task}.`);
-        return;
-      }
-    }
-
     try {
+      if (await this.executeRoutedCommand(prompt)) return;
+
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -142,13 +141,9 @@ export class BrowserCoreService {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to contact the assistant.';
       this.callbacks.onError(message);
-      this.isSpeaking = false;
-      if (this.active && this.recognition) {
-        try { this.recognition.start(); } catch { /* recognition is already active */ }
-        this.callbacks.onStateChange('listening');
-      } else {
-        this.callbacks.onStateChange('ready');
-      }
+      this.speak(message);
+    } finally {
+      this.responding = false;
     }
   }
 
@@ -159,6 +154,10 @@ export class BrowserCoreService {
   }
 
   private speak(text: string): void {
+    if (!('speechSynthesis' in window)) {
+      this.finishSpeaking();
+      return;
+    }
     window.speechSynthesis.cancel();
     this.isSpeaking = true;
     const utterance = new SpeechSynthesisUtterance(text);
@@ -188,6 +187,7 @@ export class BrowserCoreService {
   stop(): void {
     this.active = false;
     this.isSpeaking = false;
+    this.responding = false;
     this.recognition?.stop();
     this.recognition = null;
     window.speechSynthesis?.cancel();

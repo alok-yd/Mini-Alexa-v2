@@ -9,7 +9,8 @@ import { GeminiLiveService } from './services/geminiLive';
 import { createReminder, dismissReminder, getPendingReminders, initReminderScheduler } from './lib/reminders';
 import { deleteMedia, getMedia, loadSettings, saveMedia, saveSettings } from './lib/storage';
 import { formatBytes } from './lib/format';
-import type { AssistantStatus, AvatarSettings, ChatMessage, ReminderItem } from './types';
+import { YouTubePanel } from './components/YouTubePanel';
+import type { ActionOutcome, AssistantStatus, AvatarSettings, ChatMessage, MediaControlAction, ReminderItem, YouTubeVideo } from './types';
 
 const GEMINI_VOICES = [
   'Zephyr', 'Kore', 'Orus', 'Autonoe', 'Umbriel', 'Erinome', 'Laomedeia', 'Schedar', 'Achird', 'Sadachbia',
@@ -251,6 +252,12 @@ export default function App() {
   const [portraitFile, setPortraitFile] = useState<{ name: string; size: number } | null>(null);
   const [videoFile, setVideoFile] = useState<{ name: string; size: number } | null>(null);
   const [reminders, setReminders] = useState<ReminderItem[]>(() => getPendingReminders());
+  const [youtubeResults, setYoutubeResults] = useState<YouTubeVideo[]>([]);
+  const [youtubeQuery, setYoutubeQuery] = useState('');
+  const [activeYoutubeVideo, setActiveYoutubeVideo] = useState<YouTubeVideo | null>(null);
+  const [youtubePanelOpen, setYoutubePanelOpen] = useState(false);
+  const [youtubeNotice, setYoutubeNotice] = useState('');
+  const [youtubeVolume, setYoutubeVolume] = useState(60);
   const [toast, setToast] = useState('');
   const [reminderToast, setReminderToast] = useState('');
   const liveRef = useRef<GeminiLiveService | null>(null);
@@ -311,6 +318,93 @@ export default function App() {
     });
   }, []);
 
+  const searchYouTube = useCallback(async (query: string, autoplay = true): Promise<ActionOutcome> => {
+    const cleanQuery = query.trim().slice(0, 120);
+    const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQuery)}`;
+    if (!cleanQuery) return { success: false, message: 'Tell me what you would like to find on YouTube.', url: searchUrl };
+
+    setYoutubePanelOpen(true);
+    setYoutubeQuery(cleanQuery);
+    setYoutubeNotice('Searching YouTube…');
+    setYoutubeResults([]);
+    setActiveYoutubeVideo(null);
+
+    try {
+      const response = await fetch(`/api/youtube/search?q=${encodeURIComponent(cleanQuery)}`);
+      const payload = await response.json() as { videos?: YouTubeVideo[]; error?: string };
+      if (!response.ok) {
+        const message = response.status === 503
+          ? 'In-app YouTube search needs a YouTube Data API key. I prepared a YouTube search link instead.'
+          : payload.error || 'YouTube search is temporarily unavailable. I prepared a search link instead.';
+        setYoutubeNotice(message);
+        return { success: false, message, url: searchUrl };
+      }
+
+      const videos = Array.isArray(payload.videos) ? payload.videos : [];
+      if (!videos.length) {
+        const message = `I could not find embeddable YouTube videos for ${cleanQuery}. Try the YouTube search page.`;
+        setYoutubeNotice(message);
+        return { success: false, message, url: searchUrl };
+      }
+
+      setYoutubeResults(videos);
+      setActiveYoutubeVideo(videos[0]);
+      const message = `I found ${videos.length} YouTube videos for ${cleanQuery} and loaded the first result. If playback does not start automatically, press Play in the player.`;
+      setYoutubeNotice(autoplay ? message : `Found ${videos.length} videos for ${cleanQuery}. Choose one to play.`);
+      return { success: true, message, url: videos[0].url };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to search YouTube right now.';
+      setYoutubeNotice(`${message} You can still search directly on YouTube.`);
+      return { success: false, message: 'YouTube search could not be completed. I prepared a YouTube search link instead.', url: searchUrl };
+    }
+  }, []);
+
+  const controlYouTube = useCallback((action: MediaControlAction): ActionOutcome => {
+    if (action === 'next') {
+      if (!youtubeResults.length || !activeYoutubeVideo) {
+        return { success: false, message: 'No YouTube video is loaded yet. Ask me to play a song first.' };
+      }
+      const currentIndex = youtubeResults.findIndex((video) => video.videoId === activeYoutubeVideo.videoId);
+      const nextVideo = youtubeResults[currentIndex + 1];
+      if (!nextVideo) return { success: false, message: 'There are no more videos in the current YouTube results.' };
+      setActiveYoutubeVideo(nextVideo);
+      setYoutubeNotice(`Loaded next video: ${nextVideo.title}. Press Play if your browser blocks autoplay.`);
+      return { success: true, message: `Loaded the next video: ${nextVideo.title}.`, url: nextVideo.url };
+    }
+
+    const frame = document.getElementById('mini-alexa-youtube-player') as HTMLIFrameElement | null;
+    if (!frame?.contentWindow || !activeYoutubeVideo) {
+      return { success: false, message: 'No YouTube video is playing yet. Ask me to play a song or choose a video first.' };
+    }
+
+    const commands: Record<Exclude<MediaControlAction, 'next'>, { func: string; args?: unknown[] }> = {
+      play: { func: 'playVideo' },
+      resume: { func: 'playVideo' },
+      pause: { func: 'pauseVideo' },
+      stop: { func: 'stopVideo' },
+      volume_up: { func: 'setVolume', args: [Math.min(100, youtubeVolume + 10)] },
+      volume_down: { func: 'setVolume', args: [Math.max(0, youtubeVolume - 10)] },
+      mute: { func: 'mute' },
+      unmute: { func: 'unMute' },
+    };
+    const command = commands[action];
+    if (action === 'volume_up') setYoutubeVolume(Math.min(100, youtubeVolume + 10));
+    if (action === 'volume_down') setYoutubeVolume(Math.max(0, youtubeVolume - 10));
+    frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: command.func, args: command.args || [] }), 'https://www.youtube-nocookie.com');
+    const messages: Record<MediaControlAction, string> = {
+      play: 'Sent the play command to the YouTube player.',
+      resume: 'Sent the resume command to the YouTube player.',
+      pause: 'Sent the pause command to the YouTube player.',
+      stop: 'Sent the stop command to the YouTube player.',
+      next: 'Moved to the next video.',
+      volume_up: 'Raised the YouTube player volume.',
+      volume_down: 'Lowered the YouTube player volume.',
+      mute: 'Sent the mute command to the YouTube player.',
+      unmute: 'Sent the unmute command to the YouTube player.',
+    };
+    return { success: true, message: messages[action] };
+  }, [activeYoutubeVideo, youtubeResults, youtubeVolume]);
+
   const handleReminder = useCallback((item: ReminderItem) => {
     setReminderToast(item.task);
     setTimeout(() => setReminderToast(''), 9000);
@@ -353,6 +447,8 @@ export default function App() {
   }, [cameraActive, status]);
 
   const liveCallbacks = useMemo(() => ({
+    onYouTubeSearch: searchYouTube,
+    onMediaControl: controlYouTube,
     onStateChange: (next: AssistantStatus) => setStatus(next),
     onCaption: (text: string, role: 'user' | 'assistant') => addMessage(role, text),
     onVolumeChange: (input: number, output: number) => { setInputLevel(input); setOutputLevel(output); },
@@ -361,7 +457,7 @@ export default function App() {
       addMessage('system', label, url);
       if (url) setToast('Action ready — open the link in the conversation panel.');
     },
-  }), [addMessage]);
+  }), [addMessage, searchYouTube, controlYouTube]);
 
   const startAssistant = async () => {
     setToast('');
@@ -380,6 +476,8 @@ export default function App() {
           onError: setToast,
           onVolumeChange: setInputLevel,
           onActionLink: (label, url) => addMessage('system', label, url),
+          onYouTubeSearch: searchYouTube,
+          onMediaControl: controlYouTube,
         },
         voiceName: settings.voiceName,
         speed: settings.vocalSpeed,
@@ -455,6 +553,8 @@ export default function App() {
               onError: setToast,
               onVolumeChange: setInputLevel,
               onActionLink: (label, url) => addMessage('system', label, url),
+              onYouTubeSearch: searchYouTube,
+              onMediaControl: controlYouTube,
             }, voiceName: settings.voiceName, speed: settings.vocalSpeed, language: settings.language,
           });
           browserRef.current = service;
@@ -570,6 +670,12 @@ export default function App() {
         )}
       </aside>
 
+      {youtubePanelOpen ? <YouTubePanel
+        query={youtubeQuery} notice={youtubeNotice} videos={youtubeResults} activeVideo={activeYoutubeVideo}
+        onClose={() => setYoutubePanelOpen(false)} onSelect={(video) => { setActiveYoutubeVideo(video); setYoutubeNotice(`Loaded ${video.title}. Press Play if playback is blocked.`); }}
+        onControl={(action) => { const result = controlYouTube(action); setYoutubeNotice(result.message); }}
+      /> : null}
+
       <form className="text-composer" onSubmit={(event) => void sendText(event)}>
         <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={settings.synthEngine === 'gemini' ? 'Type a message while connected…' : 'Ask Mini Alexa anything…'} aria-label="Message Mini Alexa" />
         <button type="submit" disabled={!draft.trim()}><span>Send</span><ChevronDown size={15} className="send-arrow" /></button>
@@ -584,7 +690,7 @@ export default function App() {
 
       {reminders.length ? <div className="reminder-drawer"><div className="reminder-title">UPCOMING REMINDERS <span>{reminders.length}</span></div>{reminders.slice(0, 3).map((item) => <div className="reminder-item" key={item.id}><div><strong>{item.task}</strong><small>{new Date(item.dueAt).toLocaleString()}</small></div><button onClick={() => handleDismissReminder(item)} aria-label="Dismiss reminder"><X size={13} /></button></div>)}</div> : null}
 
-      <footer className="footer-note">Mini Alexa v2.0 <span>·</span> Voice, vision and avatar assistant</footer>
+      <footer className="footer-note">Mini Alexa v3.0 <span>·</span> Voice, vision and avatar assistant</footer>
 
       {settingsOpen ? <SettingsPanel
         settings={settings} onChange={updateSettings} onClose={() => setSettingsOpen(false)}

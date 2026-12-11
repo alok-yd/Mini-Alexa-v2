@@ -1,6 +1,6 @@
-# Mini Alexa v2 — Gemini Powered Voice Assistant
+# Mini Alexa v3.0 — Gemini-Powered AI Action Assistant
 
-A full source rebuild of the browser-based Mini Alexa application. It preserves the voice-first, avatar-led interface and adds a secure server-side Gemini integration.
+A voice-first AI assistant with a shared natural-language action router, Gemini Live function calling, Browser Core commands, secure server-side integrations, and an in-app YouTube player. The v3.0 upgrade adds executable media actions instead of returning only generic chat responses.
 
 ## Features
 
@@ -10,14 +10,18 @@ A full source rebuild of the browser-based Mini Alexa application. It preserves 
 - **Camera vision:** optional camera preview; frames are sampled and sent to Gemini Live while the Live session is connected.
 - **Custom avatar:** upload a portrait and an optional pre-recorded talking video. The video is played while Gemini is speaking; this is playback-based lip-sync, not generated mouth animation. Gemini 3.8 Live has a separate Live Avatar synthesis capability, but customized reference-image avatars are access-restricted and require a separate supported configuration.
 - **Voice controls:** choose from 30 Gemini prebuilt voices or installed browser voices, select speech language, change speech speed, and enable/disable the avatar.
-- **Assistant tools:** YouTube search links, safe HTTP/HTTPS links, and local reminders. Tool results are returned with explicit success/error states and URL navigation is user-confirmed.
+- **AI Action Engine:** shared command routing for YouTube search/playback, player controls, named websites, and reminders in both Browser Core and Gemini Live.
+- **YouTube player:** searches embeddable videos through the server-side YouTube Data API, loads selected videos in an in-app privacy-enhanced player, and supports play, pause, resume, stop, next, mute, unmute, and volume commands. If the optional YouTube key is absent, Mini Alexa gives you a direct YouTube search link.
+- **Action reporting:** Mini Alexa reports whether an action was completed, prepared as a link, or blocked by missing configuration. It does not claim a desktop app was opened or a song was playing when that has not been verified.
+- **Website shortcuts:** direct commands for YouTube, YouTube Music, Google, Gmail, GitHub, ChatGPT, Spotify, Wikipedia, LinkedIn, and Instagram.
+- **Assistant tools:** safe HTTP/HTTPS links and local reminders. Tool results are returned with explicit success/error states and URL navigation is user-confirmed.
 - **Persistence:** settings use LocalStorage; uploaded image/video files and reminder records use browser storage.
 - **Responsive dark UI:** designed around the reference screenshots.
 
 ## Requirements
 
 - Node.js 22.12 or newer.
-- A Gemini API key from Google AI Studio.
+- A Gemini API key from Google AI Studio. An optional YouTube Data API v3 key enables in-app video search and playback.
 - A Render or Netlify account for deployed server-side API routes. Microphone and camera require localhost or HTTPS.
 
 ## Run locally
@@ -75,7 +79,9 @@ Add these server-side environment variables in **Render → your service → Env
 | `GEMINI_LIVE_FALLBACK_MODELS` | `gemini-3.1-flash-live-preview` |
 | `GEMINI_CHAT_FALLBACK_MODELS` | `gemini-3.6-flash,gemini-3.5-flash` |
 
-Never add the Gemini key as a `VITE_` variable. The browser receives only a single-use, short-lived Gemini Live token from `/api/live-token`; the permanent key stays in the server environment. After changing environment variables, redeploy/restart the service if Render does not do so automatically.
+For in-app YouTube search and playback, also add **`YOUTUBE_API_KEY`** in Render → your service → Environment. Create the key in Google Cloud, enable **YouTube Data API v3**, and keep the key server-side. This variable is optional; without it, YouTube commands return a direct YouTube search link instead of playable in-app results.
+
+Never add the Gemini key as a `VITE_` variable. The browser receives only a single-use, short-lived Gemini Live token from `/api/live-token`; the permanent key stays in the server environment. `YOUTUBE_API_KEY` is also used only on the server and is never sent to the browser. After changing environment variables, redeploy/restart the service if Render does not do so automatically.
 
 ### Automatic model selection and fallback
 
@@ -85,7 +91,7 @@ Fallback is intentionally limited to model-availability errors. Invalid API keys
 
 The Live token endpoint and browser connection explicitly use the SDK's `v1alpha` Live/ephemeral-token path. This is required because `@google/genai` 3.x defaults to the stable `v1` API, while its Live/ephemeral-token SDK flow uses the alpha API version. See [Google's SDK API-version notes](https://github.com/googleapis/js-genai/blob/main/CHANGELOG.md) and [Live SDK implementation](https://github.com/googleapis/js-genai/blob/main/src/live.ts).
 
-The server exposes `GET /health` for Render health checks and serves the frontend plus `POST /api/live-token` and `POST /api/chat`. It reads Render's `PORT` environment variable and listens on `0.0.0.0`. See the [Render Web Services documentation](https://render.com/docs/web-services) and [Blueprint specification](https://render.com/docs/blueprint-spec).
+The server exposes `GET /health` for Render health checks and serves the frontend plus `POST /api/live-token`, `POST /api/chat`, and `GET /api/youtube/search?q=...`. It reads Render's `PORT` environment variable and listens on `0.0.0.0`. See the [Render Web Services documentation](https://render.com/docs/web-services) and [Blueprint specification](https://render.com/docs/blueprint-spec).
 
 ## Deploy to Netlify
 
@@ -95,6 +101,7 @@ The server exposes `GET /health` for Render health checks and serves the fronten
    - `GEMINI_API_KEY` — your newly generated key (server-side only)
    - `GEMINI_LIVE_MODEL` — optional; defaults to `gemini-3.8-live`
    - `GEMINI_CHAT_MODEL` — optional; defaults to `gemini-3.8-flash`
+   - `YOUTUBE_API_KEY` — optional; enable YouTube Data API v3 in Google Cloud and add the key server-side to enable in-app search/playback
 4. Trigger a new deploy after adding or changing environment variables.
 5. Open the HTTPS site and allow microphone/camera permissions when prompted.
 
@@ -103,12 +110,12 @@ The server exposes `GET /health` for Render health checks and serves the fronten
 - The previous production bundle supplied for the rebuild contained a hard-coded Gemini API key. Treat it as compromised: revoke it in Google AI Studio / Google Cloud and create a replacement before deploying this version. The build uses the current `@google/genai` SDK 3.x line and Gemini 3.8 Live by default; confirm model access, region and quota in your Google project.
 - The new frontend never receives the permanent API key. `/api/live-token` uses it server-side to mint a single-use, short-lived Live API token. The microphone permission prompt is completed before the token is minted so the short new-session window is not consumed while waiting for permission.
 - Do not commit `.env`, API keys, tokens, user uploads, or `.netlify` state.
-- The Gemini endpoints are public demo endpoints. Before sharing the service broadly, add user authentication and server-side per-user/IP quotas or a rate-limiting layer. A public API endpoint with a server-side key can still incur usage costs.
+- The Gemini endpoints are public demo endpoints. The YouTube search route has a small per-process IP rate limit, but this is not a substitute for durable abuse protection. Before sharing the service broadly, add user authentication and server-side per-user/IP quotas or a distributed rate-limiting layer. A public API endpoint with a server-side key can still incur usage costs.
 
 ## Browser behavior and limitations
 
 - Gemini Neural uses a short-lived token to establish a direct browser-to-Gemini Live WebSocket. Live model availability, account tier, regional access, quotas, and billing are controlled by Google.
-- Browser Core relies on the Web Speech APIs. Speech recognition is best supported in Chromium-based browsers; other browsers may require Gemini Neural or typed input.
+- Browser Core relies on the Web Speech APIs. Speech recognition is best supported in Chromium-based browsers; other browsers may require Gemini Neural or typed input. Browser Core uses a deterministic action router for common commands and sends unrecognized prompts to Gemini chat.
 - Camera input is sent only when the camera is enabled and Gemini Neural is connected. Turn the camera off to stop capture.
 - Custom portraits and videos are stored locally in IndexedDB and are not uploaded to our backend. Clearing browser site data removes them.
 - Local reminders are stored on the device and fire while the app page is open. If the browser or device is fully closed, the browser may suspend timers; reliable closed-app push reminders require a separate push service and subscription backend.
@@ -132,12 +139,15 @@ src/
   App.tsx                 Main interface, settings, camera, reminders
   services/geminiLive.ts  Gemini Live audio/video and assistant tools
   services/browserCore.ts Browser SpeechRecognition + SpeechSynthesis
+  services/commandRouter.ts Natural-language action routing
+  components/YouTubePanel.tsx YouTube search results and embedded player
   lib/storage.ts          Local settings, IndexedDB avatar media, reminders
   lib/reminders.ts        Local reminder scheduler
   styles.css              Responsive assistant and settings UI
 netlify/functions/
   live-token.mts          Netlify Gemini Live token endpoint
   chat.mts                Netlify Gemini text-chat endpoint
+  youtube-search.mts      Netlify YouTube Data API search endpoint
 server.mjs                Render/Node production server and API routes
 render.yaml               Render Blueprint configuration
 public/
