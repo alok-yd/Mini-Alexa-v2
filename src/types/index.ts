@@ -43,6 +43,8 @@ export interface VoiceLiveCallbacks {
   onVolumeChange: (input: number, output: number) => void;
   onError: (error: string) => void;
   onToolAction: (label: string, url?: string) => void;
+  onYouTubeSearch: (query: string, autoplay: boolean) => Promise<ActionOutcome>;
+  onMediaControl: (action: MediaControlAction) => ActionOutcome;
 }
 
 
