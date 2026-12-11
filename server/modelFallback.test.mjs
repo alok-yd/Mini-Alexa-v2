@@ -63,7 +63,7 @@ test('model fallback stops immediately on quota errors', async () => {
       service: 'Gemini chat',
       invoke: async () => {
         calls += 1;
-        throw { status: 429, message: 'Quota exceeded.' };
+        throw Object.assign(new Error('Quota exceeded.'), { status: 429 });
       },
     }),
     /Quota exceeded/,
