@@ -246,6 +246,40 @@ async function handleWorkflows(request, response, parts, readJsonBody, sendJson,
   return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: id ? 'POST' : 'GET, POST' });
 }
 
+async function handleNotifications(request, response, parts, readJsonBody, sendJson, db) {
+  const action = parts[0];
+  if (action === 'vapid-public-key' && request.method === 'GET') {
+    if (!process.env.VAPID_PUBLIC_KEY) throw bad('Push notifications are not configured on the server.', 503);
+    return sendJson(response, 200, { publicKey: process.env.VAPID_PUBLIC_KEY });
+  }
+  if (action === 'subscribe' && request.method === 'POST') {
+    const subscription = parseObject(await readJsonBody(request), 'Push subscription');
+    const endpoint = cleanString(subscription.endpoint, 2048, 'Subscription endpoint', true);
+    let parsed;
+    try { parsed = new URL(endpoint); } catch { throw bad('Push subscription endpoint is invalid.'); }
+    if (parsed.protocol !== 'https:') throw bad('Push subscription endpoint must use HTTPS.');
+    const keys = parseObject(subscription.keys, 'Subscription keys');
+    const p256dh = cleanString(keys.p256dh, 256, 'p256dh key', true);
+    const auth = cleanString(keys.auth, 128, 'auth key', true);
+    const stored = { endpoint, keys: { p256dh, auth } };
+    const result = await db.query(
+      `INSERT INTO notification_subscriptions (id, endpoint, subscription)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (endpoint) DO UPDATE SET subscription = EXCLUDED.subscription, updated_at = NOW()
+       RETURNING id`,
+      [randomUUID(), endpoint, stored],
+    );
+    return sendJson(response, 201, { subscribed: true, id: result.rows[0].id });
+  }
+  if (action === 'subscribe' && request.method === 'DELETE') {
+    const body = await readJsonBody(request);
+    const endpoint = cleanString(body.endpoint, 2048, 'Subscription endpoint', true);
+    const result = await db.query('DELETE FROM notification_subscriptions WHERE endpoint = $1 RETURNING id', [endpoint]);
+    return sendJson(response, 200, { unsubscribed: Boolean(result.rowCount) });
+  }
+  return sendJson(response, 405, { error: 'Notification route method not supported.' }, { Allow: 'GET, POST, DELETE' });
+}
+
 async function handleGoogle(request, response, parts, readJsonBody, sendJson, db) {
   const action = parts[0];
   const subAction = parts[1];
@@ -313,6 +347,7 @@ export async function handlePrivateApi(request, response, pathname, readJsonBody
       memory: handleMemory,
       workflows: handleWorkflows,
       google: handleGoogle,
+      notifications: handleNotifications,
     };
     const handler = handlers[resource];
     if (!handler) {
