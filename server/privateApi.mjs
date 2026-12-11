@@ -250,6 +250,7 @@ function validateWorkflowSteps(definition) {
       args: action.args,
       depends_on: dependsOn,
       retries,
+      continue_on_error: raw.continue_on_error === true,
     };
   });
 }
