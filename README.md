@@ -1,4 +1,4 @@
-# Mini Alexa v3.0 — Gemini-Powered AI Action Assistant
+# Mini Alexa v4.0 — Gemini-Powered AI Action Assistant
 
 A voice-first AI assistant with a shared natural-language action router, Gemini Live function calling, Browser Core commands, secure server-side integrations, and an in-app YouTube player. The v3.0 upgrade adds executable media actions instead of returning only generic chat responses.
 
@@ -6,11 +6,11 @@ A voice-first AI assistant with a shared natural-language action router, Gemini 
 
 - **Gemini Neural:** real-time, bidirectional voice conversations using Gemini Live API.
 - **Browser Core:** speech recognition and browser text-to-speech with selectable installed voices and adjustable speed.
-- **Text input:** send typed messages through the secure Gemini chat function.
+- **Text input:** send typed messages through the secure Gemini chat function even when the real-time microphone session is disconnected. Gemini can request registered actions and the browser reports their actual execution result.
 - **Camera vision:** optional camera preview; frames are sampled and sent to Gemini Live while the Live session is connected.
 - **Custom avatar:** upload a portrait and an optional pre-recorded talking video. The video is played while Gemini is speaking; this is playback-based lip-sync, not generated mouth animation. Gemini 3.8 Live has a separate Live Avatar synthesis capability, but customized reference-image avatars are access-restricted and require a separate supported configuration.
 - **Voice controls:** choose from 30 Gemini prebuilt voices or installed browser voices, select speech language, change speech speed, and enable/disable the avatar.
-- **AI Action Engine:** shared command routing for YouTube search/playback, player controls, named websites, and reminders in both Browser Core and Gemini Live.
+- **Unified AI Action Engine:** typed Gemini Chat, Browser Core and Gemini Live share a validated action contract for safe website links, YouTube search/playback, media controls and reminders. Chat function calls are validated on the server and revalidated in the browser before execution.
 - **YouTube player:** searches embeddable videos through the server-side YouTube Data API, loads selected videos in an in-app privacy-enhanced player, and supports play, pause, resume, stop, next, mute, unmute, and volume commands. If the optional YouTube key is absent, Mini Alexa gives you a direct YouTube search link.
 - **Action reporting:** Mini Alexa reports whether an action was completed, prepared as a link, or blocked by missing configuration. It does not claim a desktop app was opened or a song was playing when that has not been verified.
 - **Website shortcuts:** direct commands for YouTube, YouTube Music, Google, Gmail, GitHub, ChatGPT, Spotify, Wikipedia, LinkedIn, and Instagram.
@@ -127,6 +127,7 @@ The server exposes `GET /health` for Render health checks and serves the fronten
 npm run dev        # Netlify Dev + Vite + local functions
 npm run dev:vite   # Frontend only
 npm run typecheck  # TypeScript checks
+npm test            # Node unit tests
 npm run build      # Type-check and production build
 npm start          # Production Node server (run after npm run build)
 npm run preview    # Preview the production build
