@@ -537,14 +537,10 @@ export default function App() {
     if (!text) return;
     setDraft('');
     try {
-      if (settings.synthEngine === 'gemini') {
-        if (!liveRef.current || status === 'ready' || status === 'error') {
-          addMessage('user', text);
-          setToast('Connect Gemini Neural first, then send your message.');
-          return;
-        }
+      if (settings.synthEngine === 'gemini' && liveRef.current && status !== 'ready' && status !== 'error') {
         liveRef.current.sendText(text);
       } else {
+        // Typed chat remains available even when the real-time microphone session is disconnected.
         if (!browserRef.current) {
           const service = new BrowserCoreService({
             callbacks: {
@@ -677,7 +673,7 @@ export default function App() {
       /> : null}
 
       <form className="text-composer" onSubmit={(event) => void sendText(event)}>
-        <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={settings.synthEngine === 'gemini' ? 'Type a message while connected…' : 'Ask Mini Alexa anything…'} aria-label="Message Mini Alexa" />
+        <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={'Ask Mini Alexa anything…'} aria-label="Message Mini Alexa" />
         <button type="submit" disabled={!draft.trim()}><span>Send</span><ChevronDown size={15} className="send-arrow" /></button>
       </form>
 
@@ -690,7 +686,7 @@ export default function App() {
 
       {reminders.length ? <div className="reminder-drawer"><div className="reminder-title">UPCOMING REMINDERS <span>{reminders.length}</span></div>{reminders.slice(0, 3).map((item) => <div className="reminder-item" key={item.id}><div><strong>{item.task}</strong><small>{new Date(item.dueAt).toLocaleString()}</small></div><button onClick={() => handleDismissReminder(item)} aria-label="Dismiss reminder"><X size={13} /></button></div>)}</div> : null}
 
-      <footer className="footer-note">Mini Alexa v3.0 <span>·</span> Voice, vision and avatar assistant</footer>
+      <footer className="footer-note">Mini Alexa v4.0 <span>·</span> Voice, vision, actions and media assistant</footer>
 
       {settingsOpen ? <SettingsPanel
         settings={settings} onChange={updateSettings} onClose={() => setSettingsOpen(false)}
