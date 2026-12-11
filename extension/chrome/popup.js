@@ -33,3 +33,50 @@ button.addEventListener('click', async () => {
 });
 
 void refresh();
+
+const desktopTokenInput = document.getElementById('desktop-token');
+const desktopState = document.getElementById('desktop-state');
+const saveDesktopButton = document.getElementById('save-desktop');
+const clearDesktopButton = document.getElementById('clear-desktop');
+
+async function loadDesktopPairing() {
+  const stored = await chrome.storage.local.get(['desktopPairingToken']);
+  if (typeof stored.desktopPairingToken === 'string' && stored.desktopPairingToken.length >= 64) {
+    desktopTokenInput.placeholder = 'A pairing token is saved in this extension';
+    desktopState.textContent = 'Desktop companion is paired. Token hidden.';
+  }
+}
+
+saveDesktopButton.addEventListener('click', async () => {
+  const token = desktopTokenInput.value.trim();
+  if (!/^[a-f0-9]{64,}$/i.test(token)) {
+    desktopState.textContent = 'Paste the 64-character hexadecimal token from the Windows companion.';
+    return;
+  }
+  saveDesktopButton.disabled = true;
+  try {
+    const response = await fetch('http://127.0.0.1:47474/v1/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ action: 'desktop_get_system_info', args: {} }),
+      cache: 'no-store',
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) throw new Error(result.message || 'Desktop pairing check failed.');
+    await chrome.storage.local.set({ desktopPairingToken: token });
+    desktopTokenInput.value = '';
+    desktopState.textContent = 'Paired with ' + (result.os || 'Windows') + ' desktop companion. Token hidden.';
+  } catch (error) {
+    desktopState.textContent = error instanceof Error ? error.message : 'Could not pair desktop companion.';
+  } finally {
+    saveDesktopButton.disabled = false;
+  }
+});
+
+clearDesktopButton.addEventListener('click', async () => {
+  await chrome.storage.local.remove(['desktopPairingToken']);
+  desktopTokenInput.value = '';
+  desktopState.textContent = 'Desktop pairing removed from this extension.';
+});
+
+void loadDesktopPairing();
