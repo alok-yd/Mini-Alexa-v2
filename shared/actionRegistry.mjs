@@ -294,6 +294,7 @@ export function normalizeActionCall(name, input) {
   }
 
   if (['browser_active_tab', 'browser_list_tabs', 'browser_close_tab', 'browser_read_page'].includes(name)) {
+    if (Object.keys(input).length !== 0) return null;
     return { name, args: {}, requiresClient: true };
   }
 
@@ -324,6 +325,7 @@ export function normalizeActionCall(name, input) {
 
 
   if (name === 'list_tasks') {
+    if (Object.keys(input).length !== 0) return null;
     return { name, args: {}, requiresClient: true };
   }
 
@@ -375,6 +377,7 @@ export function normalizeActionCall(name, input) {
   }
 
   if (name === 'list_approved_memories') {
+    if (Object.keys(input).length !== 0) return null;
     return { name, args: {}, requiresClient: true };
   }
 
@@ -386,6 +389,7 @@ export function normalizeActionCall(name, input) {
   }
 
   if (name === 'desktop_get_system_info') {
+    if (Object.keys(input).length !== 0) return null;
     return { name, args: {}, requiresClient: true };
   }
 
