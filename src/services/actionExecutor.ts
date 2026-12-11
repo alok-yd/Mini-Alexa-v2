@@ -37,7 +37,7 @@ function requestExtension(action: string, args: Record<string, unknown> = {}): P
     const timeout = window.setTimeout(() => finish({
       success: false,
       message: 'The Mini Alexa browser extension did not respond. Install it and authorize a website tab from its popup.',
-    }), 10_000);
+    }), 1_800);
     window.addEventListener('message', listener);
     window.postMessage({
       source: 'mini-alexa-app',
