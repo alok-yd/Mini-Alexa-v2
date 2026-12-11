@@ -19,7 +19,7 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Validate Render server syntax
-        run: node --check server.mjs && node --check server/modelFallback.mjs && node --check server/chat.mjs && node --check shared/actionRegistry.mjs
+        run: node --check server.mjs && node --check server/modelFallback.mjs && node --check server/chat.mjs && node --check shared/actionRegistry.mjs && node --check extension/chrome/service-worker.js && node --check extension/chrome/content-bridge.js && node --check extension/chrome/popup.js
       - name: Test Gemini model selection and fallback
         run: node --test server/*.test.mjs
       - name: Type-check and production build
