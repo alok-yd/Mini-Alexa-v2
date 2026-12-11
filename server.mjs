@@ -100,12 +100,19 @@ async function handleLiveToken(request, response) {
   }
 
   try {
-    await readJsonBody(request);
+    const requestBody = await readJsonBody(request);
+    const excludedModels = Array.isArray(requestBody.excludeModels)
+      ? requestBody.excludeModels.filter((model) => typeof model === 'string').slice(0, 10)
+      : [];
+    const liveCandidates = LIVE_MODELS.filter((model) => !excludedModels.includes(model));
+    if (!liveCandidates.length) {
+      return sendJson(response, 503, { error: 'All configured Gemini Live models failed to connect. Check model access and the Render logs.' });
+    }
     // Ephemeral token creation is available on v1alpha in the current GenAI SDK.
     const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1alpha' });
     const now = Date.now();
     const selected = await runWithModelFallback({
-      candidates: LIVE_MODELS,
+      candidates: liveCandidates,
       service: 'Gemini Live',
       invoke: (model) => ai.authTokens.create({
         config: {
@@ -131,6 +138,7 @@ async function handleLiveToken(request, response) {
       token: token.name,
       model: selected.model,
       fallbackUsed: selected.fallbackUsed,
+      attemptedModels: selected.attemptedModels,
       expiresInSeconds: 1800,
     });
   } catch (error) {
