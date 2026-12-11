@@ -1,5 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
 import pg from 'pg';
 
 const { Pool } = pg;
@@ -32,16 +33,41 @@ export function getPool() {
 export async function ensureDatabase() {
   const connection = getPool();
   if (!schemaPromise) {
-    const migrationPath = fileURLToPath(new URL('./migrations/001_initial.sql', import.meta.url));
-    schemaPromise = readFile(migrationPath, 'utf8')
-      .then((sql) => connection.query(sql))
-      .catch((error) => {
-        schemaPromise = null;
-        throw error;
-      });
+    schemaPromise = (async () => {
+      await connection.query(
+        'CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
+      );
+      const currentFile = fileURLToPath(import.meta.url);
+      const migrationDirectory = resolve(dirname(currentFile), 'migrations');
+      const migrations = (await readdir(migrationDirectory))
+        .filter((name) => /^\\d+_[a-z0-9_-]+\\.sql$/i.test(name))
+        .sort();
+
+      for (const name of migrations) {
+        const client = await connection.connect();
+        try {
+          await client.query('BEGIN');
+          const existing = await client.query('SELECT name FROM schema_migrations WHERE name = $1', [name]);
+          if (!existing.rowCount) {
+            const sql = await readFile(resolve(migrationDirectory, name), 'utf8');
+            await client.query(sql);
+            await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [name]);
+          }
+          await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw error;
+        } finally {
+          client.release();
+        }
+      }
+      return connection;
+    })().catch((error) => {
+      schemaPromise = null;
+      throw error;
+    });
   }
-  await schemaPromise;
-  return connection;
+  return schemaPromise;
 }
 
 export async function closeDatabase() {
