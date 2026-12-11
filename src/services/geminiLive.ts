@@ -39,6 +39,14 @@ function floatToPcmBase64(samples: Float32Array): string {
   return btoa(binary);
 }
 
+
+function isModelUnavailableError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  const referencesModel = /\bmodel\b|models\/[a-z0-9._-]+/i.test(message);
+  const unavailable = /\b(not found|not available|does not exist|not supported|unsupported|not enabled|not allowlisted)\b/i.test(message);
+  return referencesModel && unavailable;
+}
+
 function base64ToBytes(value: string): Uint8Array {
   const binary = atob(value);
   const bytes = new Uint8Array(binary.length);
@@ -88,66 +96,95 @@ export class GeminiLiveService {
       });
       this.inputStream = stream;
 
-      const tokenResponse = await fetch('/api/live-token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-      const tokenPayload = await tokenResponse.json() as { token?: string; model?: string; error?: string };
-      if (!tokenResponse.ok || !tokenPayload.token) {
-        throw new Error(tokenPayload.error || 'Unable to create a secure Gemini Live session. Check the server API key.');
-      }
+      const excludedModels: string[] = [];
+      let connectedSession: unknown = null;
 
-      const AudioContextClass = window.AudioContext;
-      this.inputContext = new AudioContextClass({ sampleRate: 16_000 });
-      this.outputContext = new AudioContextClass({ sampleRate: 24_000 });
-      await Promise.all([this.inputContext.resume(), this.outputContext.resume()]);
-      this.inputSource = this.inputContext.createMediaStreamSource(stream);
+      for (let attempt = 0; attempt < 5 && !connectedSession; attempt += 1) {
+        const tokenResponse = await fetch('/api/live-token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ excludeModels: excludedModels }),
+        });
+        const tokenPayload = await tokenResponse.json() as {
+          token?: string;
+          model?: string;
+          error?: string;
+          attemptedModels?: string[];
+        };
+        if (!tokenResponse.ok || !tokenPayload.token) {
+          throw new Error(tokenPayload.error || 'Unable to create a secure Gemini Live session. Check the server API key.');
+        }
 
-      const ai = new GoogleGenAI({ apiKey: tokenPayload.token });
-      const voiceName = this.settings.voiceName || 'Zephyr';
-      const session = await ai.live.connect({
-        model: tokenPayload.model || DEFAULT_MODEL,
-        config: {
-          responseModalities: [Modality.AUDIO],
-          inputAudioTranscription: {},
-          outputAudioTranscription: {},
-          speechConfig: { languageCode: this.settings.language || 'en-US', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
-          systemInstruction: SYSTEM_INSTRUCTION,
-          tools: [{ functionDeclarations: [
-            {
-              name: 'search_youtube',
-              description: 'Find YouTube videos matching the user query. Return a link the user can open.',
-              parameters: { type: Type.OBJECT, properties: { query: { type: Type.STRING } }, required: ['query'] },
+        if (!this.inputContext || !this.outputContext || !this.inputSource) {
+          const AudioContextClass = window.AudioContext;
+          this.inputContext = new AudioContextClass({ sampleRate: 16_000 });
+          this.outputContext = new AudioContextClass({ sampleRate: 24_000 });
+          await Promise.all([this.inputContext.resume(), this.outputContext.resume()]);
+          this.inputSource = this.inputContext.createMediaStreamSource(stream);
+        }
+
+        const ai = new GoogleGenAI({ apiKey: tokenPayload.token, apiVersion: 'v1alpha' });
+        const voiceName = this.settings.voiceName || 'Zephyr';
+        try {
+          connectedSession = await ai.live.connect({
+            model: tokenPayload.model || DEFAULT_MODEL,
+            config: {
+              responseModalities: [Modality.AUDIO],
+              inputAudioTranscription: {},
+              outputAudioTranscription: {},
+              speechConfig: { languageCode: this.settings.language || 'en-US', voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+              systemInstruction: SYSTEM_INSTRUCTION,
+              tools: [{ functionDeclarations: [
+                {
+                  name: 'search_youtube',
+                  description: 'Find YouTube videos matching the user query. Return a link the user can open.',
+                  parameters: { type: Type.OBJECT, properties: { query: { type: Type.STRING } }, required: ['query'] },
+                },
+                {
+                  name: 'open_url',
+                  description: 'Prepare a safe HTTP or HTTPS website link requested by the user. The UI will show a clickable link.',
+                  parameters: { type: Type.OBJECT, properties: { url: { type: Type.STRING } }, required: ['url'] },
+                },
+                {
+                  name: 'set_reminder',
+                  description: 'Create a reminder in the browser. Duration is in minutes from now.',
+                  parameters: {
+                    type: Type.OBJECT,
+                    properties: { task: { type: Type.STRING }, delay_minutes: { type: Type.NUMBER } },
+                    required: ['task', 'delay_minutes'],
+                  },
+                },
+              ] }],
             },
-            {
-              name: 'open_url',
-              description: 'Prepare a safe HTTP or HTTPS website link requested by the user. The UI will show a clickable link.',
-              parameters: { type: Type.OBJECT, properties: { url: { type: Type.STRING } }, required: ['url'] },
-            },
-            {
-              name: 'set_reminder',
-              description: 'Create a reminder in the browser. Duration is in minutes from now.',
-              parameters: {
-                type: Type.OBJECT,
-                properties: { task: { type: Type.STRING }, delay_minutes: { type: Type.NUMBER } },
-                required: ['task', 'delay_minutes'],
+            callbacks: {
+              onmessage: (message: unknown) => { void this.handleMessage(message as LiveMessage); },
+              onerror: (event: unknown) => {
+                const message = event instanceof Error ? event.message : 'Gemini Live connection failed.';
+                if (this.connected) this.callbacks.onError(message);
+              },
+              onclose: () => {
+                if (!this.stopping && this.connected) {
+                  this.callbacks.onStateChange('ready');
+                  this.cleanup(false);
+                }
               },
             },
-          ] }],
-        },
-        callbacks: {
-          onmessage: (message: unknown) => { void this.handleMessage(message as LiveMessage); },
-          onerror: (event: unknown) => {
-            const message = event instanceof Error ? event.message : 'Gemini Live connection failed.';
-            this.callbacks.onError(message);
-          },
-          onclose: () => {
-            if (!this.stopping) {
-              this.callbacks.onStateChange('ready');
-              this.cleanup(false);
-            }
-          },
-        },
-      });
+          });
+        } catch (error) {
+          if (!isModelUnavailableError(error) || !tokenPayload.model) throw error;
+          const failedCandidates = [...(tokenPayload.attemptedModels || []), tokenPayload.model];
+          for (const failedModel of failedCandidates) {
+            if (!excludedModels.includes(failedModel)) excludedModels.push(failedModel);
+          }
+          console.warn('Gemini Live could not connect with model "' + tokenPayload.model + '". Requesting the next configured model.', error);
+        }
+      }
 
-      this.session = session as unknown as SessionLike;
+      if (!connectedSession) {
+        throw new Error('No configured Gemini Live model could establish a session. Check Live model access in your Google project.');
+      }
+
+      this.session = connectedSession as SessionLike;
       this.connected = true;
       await this.startRecorder();
       this.callbacks.onStateChange('connected');

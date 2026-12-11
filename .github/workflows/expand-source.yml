@@ -1,7 +1,7 @@
 name: Verify Mini Alexa
 on:
   push:
-    branches: [main, "feat/**"]
+    branches: [main, "feat/**", "fix/**"]
   pull_request:
     branches: [main]
 permissions:
@@ -19,7 +19,9 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Validate Render server syntax
-        run: node --check server.mjs
+        run: node --check server.mjs && node --check server/modelFallback.mjs
+      - name: Test Gemini model selection and fallback
+        run: node --test server/modelFallback.test.mjs
       - name: Type-check and production build
         run: npm run build
       - name: Smoke-test Render web server
