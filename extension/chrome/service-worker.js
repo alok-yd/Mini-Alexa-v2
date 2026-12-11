@@ -48,8 +48,35 @@ async function executeInAuthorizedTab(func, args = []) {
   return results?.[0]?.result ?? { success: false, message: 'The page did not return a result.' };
 }
 
+async function callDesktopBridge(action, args = {}) {
+  const stored = await chrome.storage.local.get(['desktopPairingToken']);
+  const token = stored.desktopPairingToken;
+  if (typeof token !== 'string' || token.length < 64) {
+    return { success: false, code: 'desktop_not_paired', message: 'Pair the Windows desktop companion from the extension popup first.' };
+  }
+  let response;
+  try {
+    response = await fetch('http://127.0.0.1:47474/v1/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ action, args }),
+      cache: 'no-store',
+    });
+  } catch {
+    return { success: false, code: 'desktop_offline', message: 'The Windows desktop companion is not running or the local bridge is unreachable.' };
+  }
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) return { success: false, message: payload.message || 'The desktop companion rejected this action.' };
+  return payload;
+}
+
 async function executeAction(action, args) {
   switch (action) {
+    case 'desktop_get_system_info':
+      return callDesktopBridge(action, {});
+    case 'desktop_open_app':
+    case 'desktop_open_workspace_path':
+      return callDesktopBridge(action, args);
     case 'open_url': {
       const url = new URL(String(args.url || ''));
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('Only public HTTP and HTTPS URLs are allowed.');
