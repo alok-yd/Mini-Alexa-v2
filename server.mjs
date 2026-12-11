@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { getGeminiErrorMessage, getModelCandidates, runWithModelFallback } from './server/modelFallback.mjs';
 import { generateAssistantResponse } from './server/chat.mjs';
+import { handlePrivateApi } from './server/privateApi.mjs';
+import { closeDatabase } from './server/database.mjs';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const DIST = resolve(ROOT, 'dist');
@@ -14,11 +16,6 @@ const LIVE_MODELS = getModelCandidates(
   process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live',
   process.env.GEMINI_LIVE_FALLBACK_MODELS,
   ['gemini-3.1-flash-live-preview'],
-);
-const CHAT_MODELS = getModelCandidates(
-  process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash',
-  process.env.GEMINI_CHAT_FALLBACK_MODELS,
-  ['gemini-3.6-flash', 'gemini-3.5-flash'],
 );
 const MAX_BODY_BYTES = 16 * 1024;
 const youtubeSearchWindows = new Map();
@@ -328,12 +325,13 @@ async function handleRequest(request, response) {
       return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: 'GET, HEAD' });
     }
     response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    return response.end(JSON.stringify({ status: 'ok', geminiConfigured: Boolean(process.env.GEMINI_API_KEY), youtubeConfigured: Boolean(process.env.YOUTUBE_API_KEY) }));
+    return response.end(JSON.stringify({ status: 'ok', geminiConfigured: Boolean(process.env.GEMINI_API_KEY), youtubeConfigured: Boolean(process.env.YOUTUBE_API_KEY), databaseConfigured: Boolean(process.env.DATABASE_URL), privateApiConfigured: Boolean(process.env.MINI_ALEXA_ACCESS_TOKEN) }));
   }
 
   if (pathname === '/api/live-token') return handleLiveToken(request, response);
   if (pathname === '/api/chat') return handleChat(request, response);
   if (pathname === '/api/youtube/search') return handleYouTubeSearch(request, response, new URL(request.url || '/', 'http://localhost'));
+  if (pathname.startsWith('/api/private/')) return handlePrivateApi(request, response, pathname, readJsonBody, sendJson);
   if (pathname.startsWith('/api/')) return sendJson(response, 404, { error: 'API route not found.' });
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -366,7 +364,7 @@ async function start() {
   server.keepAliveTimeout = 5_000;
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log('Mini Alexa v3.0 is listening on 0.0.0.0:' + PORT);
+    console.log('Mini Alexa v4.0 is listening on 0.0.0.0:' + PORT);
   });
 
   const shutdown = (signal) => {
@@ -376,6 +374,7 @@ async function start() {
         console.error('HTTP server shutdown failed:', error);
         process.exitCode = 1;
       }
+      void closeDatabase().catch((dbError) => console.error('Database shutdown failed:', dbError));
     });
     setTimeout(() => {
       console.error('Forced shutdown after timeout.');
