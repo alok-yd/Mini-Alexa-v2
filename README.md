@@ -72,8 +72,18 @@ Add these server-side environment variables in **Render → your service → Env
 | `GEMINI_API_KEY` | Your newly generated Gemini API key |
 | `GEMINI_LIVE_MODEL` | `gemini-3.8-live` |
 | `GEMINI_CHAT_MODEL` | `gemini-3.8-flash` |
+| `GEMINI_LIVE_FALLBACK_MODELS` | `gemini-3.1-flash-live-preview` |
+| `GEMINI_CHAT_FALLBACK_MODELS` | `gemini-3.6-flash,gemini-3.5-flash` |
 
 Never add the Gemini key as a `VITE_` variable. The browser receives only a single-use, short-lived Gemini Live token from `/api/live-token`; the permanent key stays in the server environment. After changing environment variables, redeploy/restart the service if Render does not do so automatically.
+
+### Automatic model selection and fallback
+
+Mini Alexa tries the preferred Live model `gemini-3.8-live` first, then `gemini-3.1-flash-live-preview` if Google reports that the preferred model is missing, unsupported, or unavailable for your project. For text chat it tries `gemini-3.8-flash`, followed by `gemini-3.6-flash` and `gemini-3.5-flash`. These fallback lists can be overridden with the environment variables above (comma-separated model IDs).
+
+Fallback is intentionally limited to model-availability errors. Invalid API keys, disabled APIs, permission problems unrelated to a model, and quota/rate-limit errors are reported instead of triggering pointless retries. Successful API responses include the model actually selected and a `fallbackUsed` flag.
+
+The Live token endpoint and browser connection explicitly use the SDK's `v1alpha` Live/ephemeral-token path. This is required because `@google/genai` 3.x defaults to the stable `v1` API, while its Live/ephemeral-token SDK flow uses the alpha API version. See [Google's SDK API-version notes](https://github.com/googleapis/js-genai/blob/main/CHANGELOG.md) and [Live SDK implementation](https://github.com/googleapis/js-genai/blob/main/src/live.ts).
 
 The server exposes `GET /health` for Render health checks and serves the frontend plus `POST /api/live-token` and `POST /api/chat`. It reads Render's `PORT` environment variable and listens on `0.0.0.0`. See the [Render Web Services documentation](https://render.com/docs/web-services) and [Blueprint specification](https://render.com/docs/blueprint-spec).
 
