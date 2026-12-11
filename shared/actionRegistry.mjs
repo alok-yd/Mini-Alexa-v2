@@ -122,6 +122,94 @@ export const ACTION_TOOL_DECLARATIONS = Object.freeze([
     },
   },
   {
+    name: 'list_tasks',
+    description: 'List the current user\'s saved tasks from their connected private Productivity Hub.',
+    parametersJsonSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'create_task',
+    description: 'Create a task in the user\'s connected private Productivity Hub.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        description: { type: 'string' },
+        due_at: { type: 'string', description: 'Optional ISO 8601 date/time.' },
+        priority: { type: 'string', enum: ['low', 'normal', 'high'] },
+      },
+      required: ['title'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'create_note',
+    description: 'Save a note in the user\'s connected private Productivity Hub.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { title: { type: 'string' }, content: { type: 'string' } },
+      required: ['title', 'content'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_calendar_events',
+    description: 'List events from the connected Google Calendar for an optional ISO 8601 date range.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { from: { type: 'string' }, to: { type: 'string' } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'create_calendar_event',
+    description: 'Create an event in the connected Google Calendar. The browser will ask the user to confirm before creating it.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string' },
+        description: { type: 'string' },
+        start: { type: 'string', description: 'ISO 8601 start date/time including timezone.' },
+        end: { type: 'string', description: 'ISO 8601 end date/time including timezone.' },
+      },
+      required: ['summary', 'start', 'end'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'create_gmail_draft',
+    description: 'Create a Gmail draft in the connected Google account. Never send it automatically.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: {
+        to: { type: 'string' },
+        subject: { type: 'string' },
+        body: { type: 'string' },
+      },
+      required: ['to', 'subject', 'body'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'send_gmail_draft',
+    description: 'Send an existing Gmail draft. The browser will ask the user for explicit confirmation before sending.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { draft_id: { type: 'string' } },
+      required: ['draft_id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'save_approved_memory',
+    description: 'Save a memory only after a browser confirmation explicitly approves saving it.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { key: { type: 'string' }, value: { type: 'string' } },
+      required: ['key', 'value'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'desktop_get_system_info',
     description: 'Get basic OS and architecture information from a paired Mini Alexa Windows desktop companion.',
     parametersJsonSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -229,6 +317,64 @@ export function normalizeActionCall(name, input) {
     return { name, args: { selector, value }, requiresClient: true };
   }
 
+
+  if (name === 'list_tasks') {
+    return { name, args: {}, requiresClient: true };
+  }
+
+  if (name === 'create_task') {
+    const title = typeof input.title === 'string' ? input.title.trim().slice(0, 240) : '';
+    const description = typeof input.description === 'string' ? input.description.trim().slice(0, 4000) : '';
+    const priority = input.priority === undefined ? 'normal' : input.priority;
+    if (!title || !['low', 'normal', 'high'].includes(priority)) return null;
+    const dueAt = typeof input.due_at === 'string' ? input.due_at.trim().slice(0, 64) : '';
+    if (dueAt && !Number.isFinite(new Date(dueAt).getTime())) return null;
+    return { name, args: { title, description, priority, ...(dueAt ? { due_at: dueAt } : {}) }, requiresClient: true };
+  }
+
+  if (name === 'create_note') {
+    const title = typeof input.title === 'string' ? input.title.trim().slice(0, 240) : '';
+    const content = typeof input.content === 'string' ? input.content.trim().slice(0, 12000) : '';
+    if (!title || !content) return null;
+    return { name, args: { title, content }, requiresClient: true };
+  }
+
+  if (name === 'list_calendar_events') {
+    const from = typeof input.from === 'string' ? input.from.trim().slice(0, 64) : '';
+    const to = typeof input.to === 'string' ? input.to.trim().slice(0, 64) : '';
+    if ((from && !Number.isFinite(new Date(from).getTime())) || (to && !Number.isFinite(new Date(to).getTime()))) return null;
+    return { name, args: { ...(from ? { from } : {}), ...(to ? { to } : {}) }, requiresClient: true };
+  }
+
+  if (name === 'create_calendar_event') {
+    const summary = typeof input.summary === 'string' ? input.summary.trim().slice(0, 180) : '';
+    const description = typeof input.description === 'string' ? input.description.trim().slice(0, 3000) : '';
+    const start = typeof input.start === 'string' ? input.start.trim().slice(0, 64) : '';
+    const end = typeof input.end === 'string' ? input.end.trim().slice(0, 64) : '';
+    if (!summary || !start || !end || !Number.isFinite(new Date(start).getTime()) || !Number.isFinite(new Date(end).getTime()) || new Date(end) <= new Date(start)) return null;
+    return { name, args: { summary, description, start, end }, requiresClient: true };
+  }
+
+  if (name === 'create_gmail_draft') {
+    const to = typeof input.to === 'string' ? input.to.trim().slice(0, 320) : '';
+    const subject = typeof input.subject === 'string' ? input.subject.trim().slice(0, 240) : '';
+    const body = typeof input.body === 'string' ? input.body.trim().slice(0, 10000) : '';
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to) || !subject || !body) return null;
+    return { name, args: { to, subject, body }, requiresClient: true };
+  }
+
+  if (name === 'send_gmail_draft') {
+    const draftId = typeof input.draft_id === 'string' ? input.draft_id.trim().slice(0, 256) : '';
+    if (!draftId) return null;
+    return { name, args: { draft_id: draftId }, requiresClient: true };
+  }
+
+  if (name === 'save_approved_memory') {
+    const key = typeof input.key === 'string' ? input.key.trim().slice(0, 120) : '';
+    const value = typeof input.value === 'string' ? input.value.trim().slice(0, 2000) : '';
+    if (!key || !value) return null;
+    return { name, args: { key, value }, requiresClient: true };
+  }
 
   if (name === 'desktop_get_system_info') {
     return { name, args: {}, requiresClient: true };
