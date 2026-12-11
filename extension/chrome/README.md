@@ -33,3 +33,13 @@ The extension uses optional host permissions. No website is readable until the u
 - Click and field-fill actions display an additional confirmation in the target page.
 - Form submission, purchases, account-setting changes and financial actions are not automated.
 - Page text is returned to the Mini Alexa page so the user can decide what to summarize or share.
+
+## Pair the Windows desktop companion
+
+1. Build and launch the optional Tauri app from `desktop/windows-tauri` (see its README).
+2. Copy the 64-character pairing token shown in the desktop app.
+3. Open the Mini Alexa extension popup on any tab and paste the token into **Desktop companion pairing**.
+4. Select **Pair desktop companion**. The extension validates the token against the local companion and stores it in extension-local storage.
+5. Return to Mini Alexa. Requests to launch Notepad, Calculator, Chrome, Edge or VS Code, or open a file/folder inside the configured workspace, display a confirmation first.
+
+The extension requires host access to `http://127.0.0.1:47474/*` for this optional desktop bridge. The desktop companion listens on loopback only and requires the paired bearer token. Never share the token.
