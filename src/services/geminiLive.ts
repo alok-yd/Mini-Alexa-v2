@@ -100,7 +100,7 @@ export class GeminiLiveService {
       await Promise.all([this.inputContext.resume(), this.outputContext.resume()]);
       this.inputSource = this.inputContext.createMediaStreamSource(stream);
 
-      const ai = new GoogleGenAI({ apiKey: tokenPayload.token });
+      const ai = new GoogleGenAI({ apiKey: tokenPayload.token, apiVersion: 'v1alpha' });
       const voiceName = this.settings.voiceName || 'Zephyr';
       const session = await ai.live.connect({
         model: tokenPayload.model || DEFAULT_MODEL,
