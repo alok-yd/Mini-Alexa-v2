@@ -12,7 +12,14 @@ export type MiniAlexaAction =
   | { name: 'browser_find_text'; args: { query: string }; requiresClient: true }
   | { name: 'browser_click_text'; args: { text: string }; requiresClient: true }
   | { name: 'browser_fill_field'; args: { selector: string; value: string }; requiresClient: true }
-  | { name: DesktopActionName; args: Record<string, never>; requiresClient: true }
+  | { name: 'list_tasks'; args: Record<string, never>; requiresClient: true }
+  | { name: 'create_task'; args: { title: string; description: string; priority: 'low' | 'normal' | 'high'; due_at?: string }; requiresClient: true }
+  | { name: 'create_note'; args: { title: string; content: string }; requiresClient: true }
+  | { name: 'list_calendar_events'; args: { from?: string; to?: string }; requiresClient: true }
+  | { name: 'create_calendar_event'; args: { summary: string; description: string; start: string; end: string }; requiresClient: true }
+  | { name: 'create_gmail_draft'; args: { to: string; subject: string; body: string }; requiresClient: true }
+  | { name: 'send_gmail_draft'; args: { draft_id: string }; requiresClient: true }
+  | { name: 'save_approved_memory'; args: { key: string; value: string }; requiresClient: true }
   | { name: 'desktop_open_app'; args: { app: 'notepad' | 'calculator' | 'chrome' | 'edge' | 'vscode' }; requiresClient: true }
   | { name: 'desktop_open_workspace_path'; args: { path: string }; requiresClient: true };
 
