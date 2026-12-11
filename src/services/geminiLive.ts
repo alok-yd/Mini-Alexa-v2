@@ -42,8 +42,8 @@ function floatToPcmBase64(samples: Float32Array): string {
 
 function isModelUnavailableError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '');
-  const referencesModel = /\\bmodel\\b|models\\/[a-z0-9._-]+/i.test(message);
-  const unavailable = /\\b(not found|not available|does not exist|not supported|unsupported|not enabled|not allowlisted)\\b/i.test(message);
+  const referencesModel = /\bmodel\b|models\/[a-z0-9._-]+/i.test(message);
+  const unavailable = /\b(not found|not available|does not exist|not supported|unsupported|not enabled|not allowlisted)\b/i.test(message);
   return referencesModel && unavailable;
 }
 
