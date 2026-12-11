@@ -1,5 +1,6 @@
 import { GoogleGenAI, Modality, Type } from '@google/genai';
 import type { AvatarSettings, MediaControlAction, VoiceLiveCallbacks } from '../types';
+import { executeClientAction } from './actionExecutor';
 
 const DEFAULT_MODEL = 'gemini-3.8-live';
 const SYSTEM_INSTRUCTION = `You are Mini Alexa v3.0, a capable, friendly, voice-first AI assistant. Understand natural requests and use the available tools for real browser-side actions. For requests to play music or videos, call search_youtube with a concise search query; do not merely say you cannot play media. For requests to open a website, call open_url with its HTTPS URL. For pause, resume, stop, next, mute, unmute or volume commands, call control_media. For reminders, use set_reminder. Never claim a task is complete until a tool result confirms it. A prepared link is not the same as opening an app. Playback may require the user to press Play because browsers can block autoplay. When camera frames are provided, answer only from what is reasonably visible and mention uncertainty. If a tool returns an error, explain the actual limitation and offer the supported fallback.`;
@@ -283,46 +284,20 @@ export class GeminiLiveService {
   }
 
   private async runTool(name: string, args: Record<string, unknown>): Promise<{ response: Record<string, unknown>; label: string; url?: string }> {
-    if (name === 'search_youtube') {
-      const query = String(args.query || '').trim().slice(0, 120);
-      if (!query) return { response: { status: 'invalid_argument', retryable: false, message: 'A YouTube search query is required.' }, label: 'YouTube search needs a query.' };
-      const outcome = await this.callbacks.onYouTubeSearch(query, args.autoplay !== false);
-      return {
-        response: { status: outcome.success ? 'ok' : 'error', retryable: false, message: outcome.message },
-        label: outcome.message,
-        url: outcome.url,
-      };
-    }
-    if (name === 'control_media') {
-      const allowed: MediaControlAction[] = ['play', 'pause', 'resume', 'stop', 'next', 'volume_up', 'volume_down', 'mute', 'unmute'];
-      const action = String(args.action || '') as MediaControlAction;
-      if (!allowed.includes(action)) return { response: { status: 'invalid_argument', retryable: false, message: 'Unsupported media control action.' }, label: 'That media control is not supported.' };
-      const outcome = this.callbacks.onMediaControl(action);
-      return { response: { status: outcome.success ? 'ok' : 'error', retryable: false, message: outcome.message }, label: outcome.message, url: outcome.url };
-    }
-    if (name === 'open_url') {
-      const raw = String(args.url || '');
-      let url: URL;
-      try { url = new URL(raw); } catch { return { response: { status: 'invalid_argument', retryable: false, message: 'The website URL is invalid.' }, label: 'I could not prepare that URL.' }; }
-      if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) {
-        return { response: { status: 'invalid_argument', retryable: false, message: 'Only standard HTTP and HTTPS links without embedded credentials are allowed.' }, label: 'That link type is not allowed.' };
-      }
-      return { response: { status: 'ok', retryable: false, message: 'Safe website link prepared.' }, label: `Open ${url.hostname}`, url: url.toString() };
-    }
-    if (name === 'set_reminder') {
-      const task = String(args.task || '').trim();
-      const minutes = Number(args.delay_minutes);
-      if (!task || !Number.isFinite(minutes) || minutes <= 0 || minutes > 30 * 24 * 60) {
-        return { response: { status: 'invalid_argument', retryable: false, message: 'A reminder needs a task and a duration between 1 minute and 30 days.' }, label: 'Reminder details were invalid.' };
-      }
-      // The reminder is scheduled locally by the browser and persisted for this device.
-      const dueAt = Date.now() + Math.round(minutes * 60_000);
-      const id = crypto.randomUUID();
-      window.dispatchEvent(new CustomEvent('mini-alexa:create-reminder', { detail: { id, task, dueAt } }));
-      const due = new Date(dueAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      return { response: { status: 'ok', retryable: false, message: `A local reminder for ${task} is scheduled at ${due}.`, task, dueAt, localOnly: true }, label: `Reminder set: ${task} · ${due}` };
-    }
-    return { response: { status: 'unsupported', retryable: false, message: `The tool ${name} is not supported.` }, label: `Unsupported assistant action: ${name}` };
+    const outcome = await executeClientAction(name, args, {
+      onYouTubeSearch: this.callbacks.onYouTubeSearch,
+      onMediaControl: this.callbacks.onMediaControl,
+      onActionLink: (label, url) => this.callbacks.onToolAction(label, url),
+    });
+    return {
+      response: {
+        status: outcome.success ? 'ok' : 'error',
+        retryable: false,
+        message: outcome.message,
+      },
+      label: outcome.message,
+      url: outcome.url,
+    };
   }
 
   private playAudio(base64Audio: string): void {
