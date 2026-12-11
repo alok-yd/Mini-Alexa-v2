@@ -51,3 +51,15 @@
 .productivity-loading{font-size:11px;color:#bdc9dc;text-align:center}
 .productivity-footer{border-top:1px solid #2a3850;padding-top:12px;color:#7f91ad;font-size:10px;display:flex;align-items:center;gap:7px;margin-top:auto}
 @media(max-width:600px){.productivity-backdrop{padding:0}.productivity-panel{border-radius:0;padding:18px}.productivity-form-row{grid-template-columns:1fr 1fr}.productivity-form-row input:first-child{grid-column:1/-1}.productivity-form-row button{grid-column:1/-1}}
+
+.productivity-google-connect{margin:12px auto;max-width:none}
+.productivity-google-status{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#18283a;border:1px solid #34516a;border-radius:12px;padding:12px 14px}
+.productivity-google-status>div{display:flex;flex-direction:column;gap:3px}.productivity-google-status strong{font-size:12px;color:#d1fae5}.productivity-google-status small{font-size:10px;color:#95abc2}
+.productivity-google-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.productivity-google-card{min-width:0;display:flex;flex-direction:column;gap:10px;border:1px solid #2c3d56;background:#131e2f;border-radius:14px;padding:12px}
+.productivity-google-card h3{font-size:14px;margin:2px 0 0;color:#e2eaff}
+.productivity-google-events{display:flex;flex-direction:column;gap:8px}
+.productivity-google-events>a{font-size:10px;color:#c4b5fd}
+.productivity-send{border:1px solid #895a6e;background:#4b293a;color:#ffe4e6;border-radius:9px;padding:10px;font-size:11px;font-weight:700;cursor:pointer}
+.productivity-send:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:720px){.productivity-google-grid{grid-template-columns:1fr}}
