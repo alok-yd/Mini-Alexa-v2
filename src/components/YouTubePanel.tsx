@@ -31,6 +31,7 @@ export function YouTubePanel({
       {activeVideo ? (
         <div className="youtube-player-wrap">
           <iframe
+            id="mini-alexa-youtube-player"
             key={activeVideo.videoId}
             src={embedUrl}
             title={activeVideo.title}
