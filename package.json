@@ -9,7 +9,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc -b --pretty false",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "start": "node server.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
