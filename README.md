@@ -1,6 +1,6 @@
 # Mini Alexa v4.0 — Gemini-Powered AI Action Assistant
 
-A voice-first AI assistant with a unified Gemini function-calling engine, a permission-gated Chrome/Edge companion, an in-app YouTube player and an optional PostgreSQL-backed Productivity Hub. The v4.0 upgrade makes typed chat and voice use the same action contract.
+A voice-first AI assistant with a unified Gemini function-calling engine, a permission-gated Chrome/Edge companion, an optional Windows Tauri desktop companion, an in-app YouTube player and a PostgreSQL-backed Productivity Hub. The v4.0 upgrade makes typed chat and voice use the same action contract.
 
 ## Features
 
@@ -12,6 +12,7 @@ A voice-first AI assistant with a unified Gemini function-calling engine, a perm
 - **Voice controls:** choose from 30 Gemini prebuilt voices or installed browser voices, select speech language, change speech speed, and enable/disable the avatar.
 - **Unified AI Action Engine:** typed Gemini Chat, Browser Core and Gemini Live share a validated action contract for safe website links, YouTube search/playback, media controls, reminders and browser actions. Chat function calls are validated on the server and revalidated in the browser before execution.
 - **Browser Companion:** an optional Chrome/Edge Manifest V3 extension can list/switch tabs, read visible page text, scroll, find text, and perform confirmed click or non-password field-fill actions on the one site you authorize.
+- **Windows Desktop Companion:** an optional Tauri 2 app pairs with the extension using a random local token, then exposes an allowlist of desktop apps (Notepad, Calculator, Chrome, Edge, VS Code) and workspace-only file/folder opening. Launch/open actions require browser confirmation.
 - **Productivity Hub:** an optional PostgreSQL-backed workspace provides tasks, notes, reminders, user-approved memory, saved workflow plans, Google Calendar event management and Gmail draft/send. A private bearer token is required; the UI stores it only in the current tab session. Google tokens are encrypted server-side.
 - **YouTube player:** searches embeddable videos through the server-side YouTube Data API, loads selected videos in an in-app privacy-enhanced player, and supports play, pause, resume, stop, next, mute, unmute, and volume commands. If the optional YouTube key is absent, Mini Alexa gives you a direct YouTube search link.
 - **Action reporting:** Mini Alexa reports whether an action was completed, prepared as a link, or blocked by missing configuration. It does not claim a desktop app was opened or a song was playing when that has not been verified.
@@ -128,7 +129,7 @@ The server exposes `GET /health` for Render health checks and serves the fronten
 - Custom portraits and videos are stored locally in IndexedDB and are not uploaded to our backend. Clearing browser site data removes them.
 - Without private storage, local reminders are stored on the device and fire while the app page is open. With private storage connected, Mini Alexa's reminder tool saves records in PostgreSQL; automatic delivery after the browser closes still requires the push worker and VAPID setup, which are not part of this release.
 - Saved workflows can be created and previewed, but workflow preview does not execute steps. The autonomous workflow runner is not enabled yet.
-- A native Tauri desktop companion and autonomous workflow execution are not yet included. Google Calendar/Gmail require your OAuth credentials and consent; push notifications require VAPID keys and an always-on Render process for dependable timing.
+- Autonomous workflow execution, Windows volume/dark-mode control, screenshot capture and arbitrary file/process access are not included. The Tauri companion is a starter Windows build that must be compiled and paired locally. Google Calendar/Gmail require your OAuth credentials and consent; push notifications require VAPID keys and an always-on Render process for dependable timing.
 - Uploaded video is an optional prerecorded animation. This version does not synthesize new lip movements from generated audio.
 
 ## Commands
@@ -169,6 +170,7 @@ server/migrations/        PostgreSQL schema migrations
 server/googleWorkspace.mjs Google OAuth, Calendar and Gmail services
 shared/actionRegistry.mjs Shared model/server/browser action contract
 extension/chrome/         Optional Chrome/Edge browser companion
+desktop/windows-tauri/     Optional Tauri Windows desktop companion
 render.yaml               Render Blueprint configuration
 public/
   audio-processor.js      AudioWorklet microphone processor
@@ -188,4 +190,5 @@ public/
 - [ ] Configure PostgreSQL, `MINI_ALEXA_ACCESS_TOKEN` and test task/note persistence.
 - [ ] Configure Google OAuth and verify Calendar/Gmail operations with a test account.
 - [ ] Configure VAPID keys and test browser push notifications.
+- [ ] Build and pair the Windows Tauri companion; test app launch and workspace opening.
 - [ ] Review Google API usage and configure quotas/limits.
