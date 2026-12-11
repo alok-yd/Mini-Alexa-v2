@@ -50,6 +50,7 @@ export function ProductivityPanel({ onClose }: { onClose: () => void }) {
   const [gmailSubject, setGmailSubject] = useState('');
   const [gmailBody, setGmailBody] = useState('');
   const [gmailDraftId, setGmailDraftId] = useState('');
+  const [pushStatus, setPushStatus] = useState('');
   const [taskTitle, setTaskTitle] = useState('');
   const [taskDue, setTaskDue] = useState('');
   const [noteTitle, setNoteTitle] = useState('');
@@ -192,6 +193,46 @@ export function ProductivityPanel({ onClose }: { onClose: () => void }) {
       await privateApiRequest(`workflows/${id}/preview`, { method: 'POST', body: {} });
       setNotice('Workflow preview created. No steps were executed; execution requires an approval workflow that is not yet enabled.');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not preview workflow.'); }
+  }
+
+  function base64UrlToBytes(value: string): Uint8Array {
+    const padding = '='.repeat((4 - (value.length % 4)) % 4);
+    const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = window.atob(base64);
+    const bytes = new Uint8Array(raw.length);
+    for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index);
+    return bytes;
+  }
+
+  async function enablePushNotifications() {
+    setPushStatus('Requesting notification permission…');
+    setError('');
+    try {
+      if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+        throw new Error('This browser does not support Web Push notifications.');
+      }
+      const permission = Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error('Notification permission was not granted.');
+      const config = await privateApiRequest<{ publicKey: string }>('notifications/vapid-public-key');
+      const registration = await navigator.serviceWorker.register('/service-worker.js');
+      await navigator.serviceWorker.ready;
+      const existing = await registration.pushManager.getSubscription();
+      const subscription = existing || await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: base64UrlToBytes(config.publicKey),
+      });
+      await privateApiRequest('notifications/subscribe', {
+        method: 'POST',
+        body: subscription.toJSON(),
+      });
+      setPushStatus('Push notifications are enabled on this browser.');
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Could not enable push notifications.';
+      setPushStatus('');
+      setError(message);
+    }
   }
 
   async function connectGoogle() {
@@ -346,7 +387,9 @@ export function ProductivityPanel({ onClose }: { onClose: () => void }) {
 
             {tab === 'reminders' ? (
               <div className="productivity-content">
-                <div className="productivity-info">Reminders created while your private token is connected are stored in PostgreSQL. Delivery while the app is closed still requires the background notification worker and push credentials.</div>
+                <div className="productivity-info">Reminders created while your private token is connected are stored in PostgreSQL. Add VAPID keys on the server, then enable notifications on this browser to receive reminders while the app is closed.</div>
+                <button className="productivity-primary" onClick={() => void enablePushNotifications()}>Enable push notifications</button>
+                {pushStatus ? <div className="productivity-notice">{pushStatus}</div> : null}
                 <div className="productivity-record-list">
                   {reminders.map((item) => <article className="productivity-record" key={item.id}><div className="productivity-record-copy"><strong>{item.task}</strong><small>{formatDate(item.due_at)} · {item.status}</small></div><button className="productivity-delete" onClick={async () => { try { await privateApiRequest(`reminders/${item.id}`, { method: 'DELETE' }); await loadData(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not delete reminder.'); } }} aria-label="Delete reminder"><Trash2 size={14} /></button></article>)}
                   {!reminders.length ? <div className="productivity-empty">No persistent reminders are scheduled.</div> : null}
