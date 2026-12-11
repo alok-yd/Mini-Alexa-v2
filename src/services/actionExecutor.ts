@@ -204,6 +204,17 @@ export async function executeClientAction(
         return { success: false, message: error instanceof Error ? error.message : 'Could not send the Gmail draft.' };
       }
     }
+    case 'list_approved_memories': {
+      try {
+        const result = await privateApiRequest<{ memories: Array<{ memory_key: string; memory_value: string }> }>('memory');
+        const memories = (result.memories || []).slice(0, 30);
+        if (!memories.length) return { success: true, message: 'There are no user-approved saved memories yet.' };
+        const summary = memories.map((item, index) => (index + 1) + '. ' + item.memory_key + ': ' + item.memory_value).join('; ');
+        return { success: true, message: 'These are the user-approved memories saved in Mini Alexa: ' + summary };
+      } catch (error) {
+        return { success: false, message: error instanceof Error ? error.message : 'Could not read approved memories.' };
+      }
+    }
     case 'save_approved_memory': {
       if (!window.confirm(`Save this memory in Mini Alexa?\n\n${action.args.key}: ${action.args.value}`)) {
         return { success: false, message: 'Memory save was not approved.' };
