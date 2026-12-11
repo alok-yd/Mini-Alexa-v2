@@ -121,9 +121,33 @@ export const ACTION_TOOL_DECLARATIONS = Object.freeze([
       additionalProperties: false,
     },
   },
+  {
+    name: 'desktop_get_system_info',
+    description: 'Get basic OS and architecture information from a paired Mini Alexa Windows desktop companion.',
+    parametersJsonSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'desktop_open_app',
+    description: 'Launch one allowlisted Windows application through the paired Mini Alexa desktop companion. The browser will ask the user to confirm.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { app: { type: 'string', enum: ['notepad', 'calculator', 'chrome', 'edge', 'vscode'] } },
+      required: ['app'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'desktop_open_workspace_path',
+    description: 'Open an existing relative file or folder inside the approved Windows workspace. Parent directory traversal is forbidden and the browser will ask the user to confirm.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { path: { type: 'string' } },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
 ]);
-
-const MEDIA_ACTIONS = new Set(['play', 'pause', 'resume', 'stop', 'next', 'volume_up', 'volume_down', 'mute', 'unmute']);
+\nconst MEDIA_ACTIONS = new Set(['play', 'pause', 'resume', 'stop', 'next', 'volume_up', 'volume_down', 'mute', 'unmute']);
 
 function isRecord(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -202,6 +226,23 @@ export function normalizeActionCall(name, input) {
     const value = typeof input.value === 'string' ? input.value.slice(0, 2000) : '';
     if (!selector || !value || /password|secret|token/i.test(selector)) return null;
     return { name, args: { selector, value }, requiresClient: true };
+  }
+
+
+  if (name === 'desktop_get_system_info') {
+    return { name, args: {}, requiresClient: true };
+  }
+
+  if (name === 'desktop_open_app') {
+    const app = typeof input.app === 'string' ? input.app : '';
+    if (!['notepad', 'calculator', 'chrome', 'edge', 'vscode'].includes(app)) return null;
+    return { name, args: { app }, requiresClient: true };
+  }
+
+  if (name === 'desktop_open_workspace_path') {
+    const path = typeof input.path === 'string' ? input.path.trim().slice(0, 512) : '';
+    if (!path || path.startsWith('/') || path.includes('..') || /^[a-z]:/i.test(path)) return null;
+    return { name, args: { path }, requiresClient: true };
   }
 
 
