@@ -11,12 +11,12 @@ export default async (request: Request): Promise<Response> => {
   }
 
   try {
-    const body = await request.json() as { message?: unknown };
+    const body = await request.json() as { message?: unknown; disableTools?: unknown };
     const message = typeof body.message === 'string' ? body.message.trim() : '';
     if (!message) return Response.json({ error: 'Message is required.' }, { status: 400 });
     if (message.length > 8_000) return Response.json({ error: 'Message is too long. Please keep it under 8,000 characters.' }, { status: 413 });
 
-    const result = await generateAssistantResponse({ message, apiKey });
+    const result = await generateAssistantResponse({ message, apiKey, disableTools: body.disableTools === true });
     return Response.json(result, {
       headers: { 'Cache-Control': 'no-store', 'Pragma': 'no-cache' },
     });
