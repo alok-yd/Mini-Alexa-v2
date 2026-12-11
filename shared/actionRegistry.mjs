@@ -51,9 +51,78 @@ export const ACTION_TOOL_DECLARATIONS = Object.freeze([
       additionalProperties: false,
     },
   },
+  {
+    name: 'browser_active_tab',
+    description: 'Get the title and URL of the tab the user has authorized in the Mini Alexa browser extension.',
+    parametersJsonSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'browser_list_tabs',
+    description: 'List open browser tabs using title and URL only.',
+    parametersJsonSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'browser_close_tab',
+    description: 'Close the currently authorized browser tab after a confirmation prompt.',
+    parametersJsonSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'browser_switch_tab',
+    description: 'Switch to the next or previous browser tab.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { direction: { type: 'string', enum: ['next', 'previous'] } },
+      required: ['direction'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'browser_read_page',
+    description: 'Read visible text and headings from the authorized webpage. Never read passwords or hidden fields.',
+    parametersJsonSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'browser_scroll_page',
+    description: 'Scroll the authorized page up or down one viewport.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { direction: { type: 'string', enum: ['up', 'down'] } },
+      required: ['direction'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'browser_find_text',
+    description: 'Find text on the authorized webpage and scroll to the match.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { query: { type: 'string' } },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'browser_click_text',
+    description: 'Click a uniquely matching visible button or link by text, after a browser confirmation prompt.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { text: { type: 'string' } },
+      required: ['text'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'browser_fill_field',
+    description: 'Fill a visible non-password text field. A browser confirmation is required and the form is never submitted.',
+    parametersJsonSchema: {
+      type: 'object',
+      properties: { selector: { type: 'string' }, value: { type: 'string' } },
+      required: ['selector', 'value'],
+      additionalProperties: false,
+    },
+  },
 ]);
-
-const MEDIA_ACTIONS = new Set(['play', 'pause', 'resume', 'stop', 'next', 'volume_up', 'volume_down', 'mute', 'unmute']);
+\nconst MEDIA_ACTIONS = new Set(['play', 'pause', 'resume', 'stop', 'next', 'volume_up', 'volume_down', 'mute', 'unmute']);
 
 function isRecord(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -104,6 +173,36 @@ export function normalizeActionCall(name, input) {
     if (!task || !Number.isFinite(delay) || delay < 1 || delay > 30 * 24 * 60) return null;
     return { name, args: { task, delay_minutes: Math.round(delay) }, requiresClient: true };
   }
+
+  if (['browser_active_tab', 'browser_list_tabs', 'browser_close_tab', 'browser_read_page'].includes(name)) {
+    return { name, args: {}, requiresClient: true };
+  }
+
+  if (name === 'browser_switch_tab' || name === 'browser_scroll_page') {
+    const allowed = name === 'browser_switch_tab' ? ['next', 'previous'] : ['up', 'down'];
+    if (typeof input.direction !== 'string' || !allowed.includes(input.direction)) return null;
+    return { name, args: { direction: input.direction }, requiresClient: true };
+  }
+
+  if (name === 'browser_find_text') {
+    const query = typeof input.query === 'string' ? input.query.trim().slice(0, 200) : '';
+    if (!query) return null;
+    return { name, args: { query }, requiresClient: true };
+  }
+
+  if (name === 'browser_click_text') {
+    const text = typeof input.text === 'string' ? input.text.trim().slice(0, 160) : '';
+    if (!text) return null;
+    return { name, args: { text }, requiresClient: true };
+  }
+
+  if (name === 'browser_fill_field') {
+    const selector = typeof input.selector === 'string' ? input.selector.trim().slice(0, 240) : '';
+    const value = typeof input.value === 'string' ? input.value.slice(0, 2000) : '';
+    if (!selector || !value || /password|secret|token/i.test(selector)) return null;
+    return { name, args: { selector, value }, requiresClient: true };
+  }
+
 
   return null;
 }
