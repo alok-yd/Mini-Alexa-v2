@@ -20,6 +20,22 @@ const CHAT_MODELS = getModelCandidates(
   ['gemini-3.6-flash', 'gemini-3.5-flash'],
 );
 const MAX_BODY_BYTES = 16 * 1024;
+const youtubeSearchWindows = new Map();
+const YOUTUBE_SEARCH_LIMIT = 12;
+const YOUTUBE_SEARCH_WINDOW_MS = 60_000;
+
+function allowYouTubeSearch(request) {
+  const key = request.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const current = youtubeSearchWindows.get(key);
+  if (!current || now - current.startedAt >= YOUTUBE_SEARCH_WINDOW_MS) {
+    youtubeSearchWindows.set(key, { startedAt: now, count: 1 });
+    return true;
+  }
+  if (current.count >= YOUTUBE_SEARCH_LIMIT) return false;
+  current.count += 1;
+  return true;
+}
 
 const MIME_TYPES = {
   '.avif': 'image/avif',
@@ -199,6 +215,75 @@ async function handleChat(request, response) {
   }
 }
 
+async function handleYouTubeSearch(request, response, requestUrl) {
+  if (request.method !== 'GET') {
+    return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: 'GET' });
+  }
+
+  const query = (requestUrl.searchParams.get('q') || '').trim().slice(0, 120);
+  if (!query) return sendJson(response, 400, { error: 'A YouTube search query is required.' });
+  if (query.length < 2) return sendJson(response, 400, { error: 'Please enter at least two characters.' });
+  if (!allowYouTubeSearch(request)) {
+    return sendJson(response, 429, { error: 'YouTube search is temporarily rate limited. Please try again in a minute.' });
+  }
+
+  const apiKey = process.env.YOUTUBE_API_KEY;
+  if (!apiKey) {
+    return sendJson(response, 503, {
+      error: 'In-app YouTube search is not configured. Add YOUTUBE_API_KEY to the Render service environment.',
+      code: 'YOUTUBE_API_NOT_CONFIGURED',
+    });
+  }
+
+  try {
+    const upstreamUrl = new URL('https://www.googleapis.com/youtube/v3/search');
+    upstreamUrl.search = new URLSearchParams({
+      part: 'snippet',
+      q: query,
+      key: apiKey,
+      type: 'video',
+      maxResults: '8',
+      regionCode: 'IN',
+      safeSearch: 'moderate',
+      videoEmbeddable: 'true',
+      order: 'relevance',
+    }).toString();
+
+    const upstream = await fetch(upstreamUrl, { signal: AbortSignal.timeout(12_000) });
+    const payload = await upstream.json();
+    if (!upstream.ok) {
+      const reason = payload?.error?.errors?.[0]?.reason;
+      console.warn('YouTube Data API search failed with status', upstream.status, 'reason', reason || 'unknown');
+      const status = upstream.status === 403 ? 502 : upstream.status;
+      return sendJson(response, status, {
+        error: upstream.status === 403
+          ? 'YouTube search is not enabled for this API key or its quota has been reached. Check YouTube Data API v3 in Google Cloud.'
+          : 'YouTube could not complete the search right now.',
+      });
+    }
+
+    const videos = (Array.isArray(payload.items) ? payload.items : [])
+      .filter((item) => typeof item?.id?.videoId === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(item.id.videoId))
+      .map((item) => {
+        const videoId = item.id.videoId;
+        const snippet = item.snippet || {};
+        const thumbnail = snippet.thumbnails?.medium?.url || snippet.thumbnails?.default?.url || '';
+        return {
+          videoId,
+          title: String(snippet.title || 'YouTube video').slice(0, 240),
+          channelTitle: String(snippet.channelTitle || 'YouTube channel').slice(0, 120),
+          thumbnail: /^https:\/\//i.test(thumbnail) ? thumbnail : `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+          url: `https://www.youtube.com/watch?v=${videoId}`,
+        };
+      });
+
+    return sendJson(response, 200, { query, videos }, { 'Cache-Control': 'private, max-age=60' });
+  } catch (error) {
+    console.error('YouTube search request failed:', error?.name || 'unknown error');
+    return sendJson(response, 502, { error: 'YouTube search timed out or could not be reached. Try again.' });
+  }
+}
+
 async function serveStatic(request, response, pathname) {
   let filePath = resolve(DIST, '.' + pathname);
   if (filePath !== DIST && !filePath.startsWith(DIST + sep)) {
@@ -257,11 +342,12 @@ async function handleRequest(request, response) {
       return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: 'GET, HEAD' });
     }
     response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    return response.end(JSON.stringify({ status: 'ok', geminiConfigured: Boolean(process.env.GEMINI_API_KEY) }));
+    return response.end(JSON.stringify({ status: 'ok', geminiConfigured: Boolean(process.env.GEMINI_API_KEY), youtubeConfigured: Boolean(process.env.YOUTUBE_API_KEY) }));
   }
 
   if (pathname === '/api/live-token') return handleLiveToken(request, response);
   if (pathname === '/api/chat') return handleChat(request, response);
+  if (pathname === '/api/youtube/search') return handleYouTubeSearch(request, response, new URL(request.url || '/', 'http://localhost'));
   if (pathname.startsWith('/api/')) return sendJson(response, 404, { error: 'API route not found.' });
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -294,7 +380,7 @@ async function start() {
   server.keepAliveTimeout = 5_000;
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log('Mini Alexa v2 is listening on 0.0.0.0:' + PORT);
+    console.log('Mini Alexa v3.0 is listening on 0.0.0.0:' + PORT);
   });
 
   const shutdown = (signal) => {
