@@ -1,6 +1,7 @@
 import type { AvatarSettings, ReminderItem, StoredMedia } from '../types';
 
 const SETTINGS_KEY = 'mini-alexa.settings.v2';
+const LEGACY_SETTINGS_MIGRATION_KEY = 'mini-alexa.settings.migrated-to-user';
 const REMINDERS_KEY = 'mini-alexa.reminders.v2';
 const DB_NAME = 'mini-alexa-media';
 const DB_VERSION = 1;
@@ -18,10 +19,9 @@ export const DEFAULT_SETTINGS: AvatarSettings = {
   videoName: null,
 };
 
-export function loadSettings(): AvatarSettings {
+function parseSettings(raw: string | null): AvatarSettings {
+  if (!raw) return DEFAULT_SETTINGS;
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<AvatarSettings>;
     return {
       ...DEFAULT_SETTINGS,
@@ -34,9 +34,30 @@ export function loadSettings(): AvatarSettings {
   }
 }
 
-export function saveSettings(settings: AvatarSettings): void {
+export function loadSettings(userId?: string): AvatarSettings {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    if (!userId) return parseSettings(localStorage.getItem(SETTINGS_KEY));
+    const userSettingsKey = SETTINGS_KEY + '.' + userId;
+    const savedForUser = localStorage.getItem(userSettingsKey);
+    if (savedForUser) return parseSettings(savedForUser);
+
+    // Migrate the old unscoped browser settings to the first Firebase account only.
+    const migratedTo = localStorage.getItem(LEGACY_SETTINGS_MIGRATION_KEY);
+    if (!migratedTo) {
+      const legacy = parseSettings(localStorage.getItem(SETTINGS_KEY));
+      localStorage.setItem(LEGACY_SETTINGS_MIGRATION_KEY, userId);
+      return legacy;
+    }
+    return DEFAULT_SETTINGS;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveSettings(settings: AvatarSettings, userId?: string): void {
+  try {
+    const key = userId ? SETTINGS_KEY + '.' + userId : SETTINGS_KEY;
+    localStorage.setItem(key, JSON.stringify(settings));
   } catch (error) {
     console.warn('Could not persist settings', error);
   }
