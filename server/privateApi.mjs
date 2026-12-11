@@ -1,0 +1,285 @@
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { ensureDatabase } from './database.mjs';
+
+function tokenMatches(request) {
+  const expected = process.env.MINI_ALEXA_ACCESS_TOKEN;
+  if (!expected || expected.length < 32) return false;
+  const authorization = request.headers.authorization || '';
+  const supplied = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+  if (!supplied || supplied.length > 512) return false;
+  const expectedHash = createHash('sha256').update(expected).digest();
+  const suppliedHash = createHash('sha256').update(supplied).digest();
+  return timingSafeEqual(expectedHash, suppliedHash);
+}
+
+function bad(message, status = 400) {
+  const error = new Error(message);
+  error.statusCode = status;
+  return error;
+}
+
+function cleanString(value, max, field, required = false) {
+  if (value === undefined || value === null) {
+    if (required) throw bad(`${field} is required.`);
+    return undefined;
+  }
+  if (typeof value !== 'string') throw bad(`${field} must be text.`);
+  const clean = value.trim().slice(0, max);
+  if (required && !clean) throw bad(`${field} is required.`);
+  return clean;
+}
+
+function isoDate(value, field, required = false) {
+  if (value === undefined || value === null || value === '') {
+    if (required) throw bad(`${field} is required.`);
+    return null;
+  }
+  const parsed = new Date(value);
+  if (!Number.isFinite(parsed.getTime())) throw bad(`${field} must be a valid date.`);
+  return parsed.toISOString();
+}
+
+function parseId(value) {
+  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(value)) throw bad('The record ID is invalid.');
+  return value;
+}
+
+function parseObject(value, field) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw bad(`${field} must be an object.`);
+  return value;
+}
+
+async function handleTasks(request, response, parts, readJsonBody, sendJson, db) {
+  const id = parts[0] ? parseId(parts[0]) : null;
+  if (request.method === 'GET' && !id) {
+    const result = await db.query('SELECT * FROM tasks ORDER BY CASE status WHEN \'open\' THEN 0 WHEN \'in_progress\' THEN 1 ELSE 2 END, due_at NULLS LAST, created_at DESC LIMIT 200');
+    return sendJson(response, 200, { tasks: result.rows });
+  }
+  if (request.method === 'POST' && !id) {
+    const body = await readJsonBody(request);
+    const title = cleanString(body.title, 240, 'Task title', true);
+    const description = cleanString(body.description ?? '', 4000, 'Description') ?? '';
+    const category = cleanString(body.category ?? 'general', 80, 'Category') || 'general';
+    const priority = body.priority ?? 'normal';
+    if (!['low', 'normal', 'high'].includes(priority)) throw bad('Priority must be low, normal or high.');
+    const dueAt = isoDate(body.dueAt, 'Due date');
+    const result = await db.query(
+      'INSERT INTO tasks (id,title,description,category,priority,due_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *',
+      [randomUUID(), title, description, category, priority, dueAt],
+    );
+    return sendJson(response, 201, { task: result.rows[0] });
+  }
+  if (request.method === 'PATCH' && id) {
+    const body = parseObject(await readJsonBody(request), 'Request');
+    const fields = [];
+    const values = [id];
+    const map = {
+      title: (v) => cleanString(v, 240, 'Task title', true),
+      description: (v) => cleanString(v, 4000, 'Description'),
+      category: (v) => cleanString(v, 80, 'Category'),
+      priority: (v) => { if (!['low', 'normal', 'high'].includes(v)) throw bad('Invalid priority.'); return v; },
+      status: (v) => { if (!['open', 'in_progress', 'completed', 'cancelled'].includes(v)) throw bad('Invalid task status.'); return v; },
+      dueAt: (v) => isoDate(v, 'Due date'),
+    };
+    for (const [key, validator] of Object.entries(map)) {
+      if (Object.hasOwn(body, key)) {
+        const dbKey = key === 'dueAt' ? 'due_at' : key;
+        values.push(validator(body[key]));
+        fields.push(`${dbKey} = $${values.length}`);
+      }
+    }
+    if (!fields.length) throw bad('No editable task fields were provided.');
+    fields.push('updated_at = NOW()');
+    const result = await db.query(`UPDATE tasks SET ${fields.join(', ')} WHERE id = $1 RETURNING *`, values);
+    if (!result.rowCount) throw bad('Task not found.', 404);
+    return sendJson(response, 200, { task: result.rows[0] });
+  }
+  if (request.method === 'DELETE' && id) {
+    const result = await db.query('DELETE FROM tasks WHERE id = $1 RETURNING id', [id]);
+    if (!result.rowCount) throw bad('Task not found.', 404);
+    return sendJson(response, 200, { deleted: true, id });
+  }
+  return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: id ? 'PATCH, DELETE' : 'GET, POST' });
+}
+
+async function handleNotes(request, response, parts, readJsonBody, sendJson, db) {
+  const id = parts[0] ? parseId(parts[0]) : null;
+  if (request.method === 'GET' && !id) {
+    const result = await db.query('SELECT * FROM notes ORDER BY updated_at DESC LIMIT 200');
+    return sendJson(response, 200, { notes: result.rows });
+  }
+  if (request.method === 'POST' && !id) {
+    const body = await readJsonBody(request);
+    const title = cleanString(body.title, 240, 'Note title', true);
+    const content = cleanString(body.content, 12000, 'Note content', true);
+    const category = cleanString(body.category ?? 'general', 80, 'Category') || 'general';
+    const tags = Array.isArray(body.tags) ? body.tags.filter((tag) => typeof tag === 'string').slice(0, 20).map((tag) => tag.slice(0, 40)) : [];
+    const result = await db.query(
+      'INSERT INTO notes (id,title,content,category,tags) VALUES ($1,$2,$3,$4,$5) RETURNING *',
+      [randomUUID(), title, content, category, tags],
+    );
+    return sendJson(response, 201, { note: result.rows[0] });
+  }
+  if (request.method === 'PATCH' && id) {
+    const body = parseObject(await readJsonBody(request), 'Request');
+    const fields = [];
+    const values = [id];
+    const map = {
+      title: (v) => cleanString(v, 240, 'Note title', true),
+      content: (v) => cleanString(v, 12000, 'Note content', true),
+      category: (v) => cleanString(v, 80, 'Category'),
+    };
+    for (const [key, validator] of Object.entries(map)) {
+      if (Object.hasOwn(body, key)) {
+        values.push(validator(body[key]));
+        fields.push(`${key} = $${values.length}`);
+      }
+    }
+    if (Object.hasOwn(body, 'tags')) {
+      const tags = Array.isArray(body.tags) ? body.tags.filter((tag) => typeof tag === 'string').slice(0, 20).map((tag) => tag.slice(0, 40)) : [];
+      values.push(tags);
+      fields.push(`tags = $${values.length}`);
+    }
+    if (!fields.length) throw bad('No editable note fields were provided.');
+    fields.push('updated_at = NOW()');
+    const result = await db.query(`UPDATE notes SET ${fields.join(', ')} WHERE id = $1 RETURNING *`, values);
+    if (!result.rowCount) throw bad('Note not found.', 404);
+    return sendJson(response, 200, { note: result.rows[0] });
+  }
+  if (request.method === 'DELETE' && id) {
+    const result = await db.query('DELETE FROM notes WHERE id = $1 RETURNING id', [id]);
+    if (!result.rowCount) throw bad('Note not found.', 404);
+    return sendJson(response, 200, { deleted: true, id });
+  }
+  return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: id ? 'PATCH, DELETE' : 'GET, POST' });
+}
+
+async function handleReminders(request, response, parts, readJsonBody, sendJson, db) {
+  const id = parts[0] ? parseId(parts[0]) : null;
+  if (request.method === 'GET' && !id) {
+    const result = await db.query('SELECT * FROM reminders WHERE status = \'pending\' ORDER BY due_at ASC LIMIT 200');
+    return sendJson(response, 200, { reminders: result.rows });
+  }
+  if (request.method === 'POST' && !id) {
+    const body = await readJsonBody(request);
+    const task = cleanString(body.task, 240, 'Reminder task', true);
+    const dueAt = isoDate(body.dueAt, 'Due date', true);
+    const result = await db.query(
+      'INSERT INTO reminders (id,task,due_at,recurrence) VALUES ($1,$2,$3,$4) RETURNING *',
+      [randomUUID(), task, dueAt, body.recurrence && typeof body.recurrence === 'object' ? body.recurrence : null],
+    );
+    return sendJson(response, 201, { reminder: result.rows[0] });
+  }
+  if ((request.method === 'PATCH' || request.method === 'DELETE') && id) {
+    if (request.method === 'DELETE') {
+      const result = await db.query('DELETE FROM reminders WHERE id = $1 RETURNING id', [id]);
+      if (!result.rowCount) throw bad('Reminder not found.', 404);
+      return sendJson(response, 200, { deleted: true, id });
+    }
+    const body = await readJsonBody(request);
+    const status = body.status;
+    if (!['pending', 'completed', 'cancelled'].includes(status)) throw bad('Reminder status is invalid.');
+    const result = await db.query('UPDATE reminders SET status = $2, updated_at = NOW() WHERE id = $1 RETURNING *', [id, status]);
+    if (!result.rowCount) throw bad('Reminder not found.', 404);
+    return sendJson(response, 200, { reminder: result.rows[0] });
+  }
+  return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: id ? 'PATCH, DELETE' : 'GET, POST' });
+}
+
+async function handleMemory(request, response, parts, readJsonBody, sendJson, db) {
+  const id = parts[0] ? parseId(parts[0]) : null;
+  if (request.method === 'GET' && !id) {
+    const result = await db.query('SELECT * FROM user_memory WHERE user_approved = TRUE ORDER BY updated_at DESC LIMIT 200');
+    return sendJson(response, 200, { memories: result.rows });
+  }
+  if (request.method === 'POST' && !id) {
+    const body = await readJsonBody(request);
+    if (body.approved !== true) throw bad('Explicit user approval is required before saving a memory.', 403);
+    const key = cleanString(body.key, 120, 'Memory name', true);
+    const value = cleanString(body.value, 2000, 'Memory value', true);
+    const result = await db.query(
+      'INSERT INTO user_memory (id,memory_key,memory_value,user_approved) VALUES ($1,$2,$3,TRUE) RETURNING *',
+      [randomUUID(), key, value],
+    );
+    return sendJson(response, 201, { memory: result.rows[0] });
+  }
+  if (request.method === 'DELETE' && id) {
+    const result = await db.query('DELETE FROM user_memory WHERE id = $1 RETURNING id', [id]);
+    if (!result.rowCount) throw bad('Memory not found.', 404);
+    return sendJson(response, 200, { deleted: true, id });
+  }
+  return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: id ? 'DELETE' : 'GET, POST' });
+}
+
+async function handleWorkflows(request, response, parts, readJsonBody, sendJson, db) {
+  const id = parts[0] ? parseId(parts[0]) : null;
+  if (request.method === 'GET' && !id) {
+    const result = await db.query('SELECT * FROM automation_workflows ORDER BY updated_at DESC LIMIT 100');
+    return sendJson(response, 200, { workflows: result.rows });
+  }
+  if (request.method === 'POST' && !id) {
+    const body = await readJsonBody(request);
+    const name = cleanString(body.name, 160, 'Workflow name', true);
+    const description = cleanString(body.description ?? '', 2000, 'Description') || '';
+    const definition = parseObject(body.definition ?? {}, 'Workflow definition');
+    const result = await db.query(
+      'INSERT INTO automation_workflows (id,name,description,definition) VALUES ($1,$2,$3,$4) RETURNING *',
+      [randomUUID(), name, description, definition],
+    );
+    return sendJson(response, 201, { workflow: result.rows[0] });
+  }
+  if (request.method === 'POST' && id && parts[1] === 'preview') {
+    const workflow = await db.query('SELECT * FROM automation_workflows WHERE id = $1', [id]);
+    if (!workflow.rowCount) throw bad('Workflow not found.', 404);
+    const definition = workflow.rows[0].definition || {};
+    const plan = Array.isArray(definition.steps) ? definition.steps.slice(0, 20) : [];
+    const execution = await db.query(
+      'INSERT INTO workflow_executions (id,workflow_id,status,plan) VALUES ($1,$2,\'preview\',$3) RETURNING *',
+      [randomUUID(), id, plan],
+    );
+    return sendJson(response, 200, { preview: execution.rows[0], requiresApproval: true });
+  }
+  return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: id ? 'POST' : 'GET, POST' });
+}
+
+/** Handles the private PostgreSQL-backed API; returns false for unrelated paths. */
+export async function handlePrivateApi(request, response, pathname, readJsonBody, sendJson) {
+  if (!pathname.startsWith('/api/private/')) return false;
+  if (!process.env.MINI_ALEXA_ACCESS_TOKEN || process.env.MINI_ALEXA_ACCESS_TOKEN.length < 32) {
+    sendJson(response, 503, { error: 'Private data APIs are disabled. Configure a random MINI_ALEXA_ACCESS_TOKEN (at least 32 characters) on the server.' });
+    return true;
+  }
+  if (!tokenMatches(request)) {
+    sendJson(response, 401, { error: 'Access denied. Enter the private API token in the Productivity panel.' });
+    return true;
+  }
+  if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(request.method || '')) {
+    sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: 'GET, POST, PATCH, DELETE' });
+    return true;
+  }
+
+  try {
+    const db = await ensureDatabase();
+    const segments = pathname.split('/').filter(Boolean).slice(2);
+    const resource = segments.shift();
+    const handlers = {
+      tasks: handleTasks,
+      notes: handleNotes,
+      reminders: handleReminders,
+      memory: handleMemory,
+      workflows: handleWorkflows,
+    };
+    const handler = handlers[resource];
+    if (!handler) {
+      sendJson(response, 404, { error: 'Private API route not found.' });
+      return true;
+    }
+    await handler(request, response, segments, readJsonBody, sendJson, db);
+  } catch (error) {
+    console.error('Private API request failed:', error);
+    sendJson(response, Number(error?.statusCode) || 500, {
+      error: error instanceof Error ? error.message : 'Private API request failed.',
+    });
+  }
+  return true;
+}
