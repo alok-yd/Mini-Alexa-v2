@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Mini Alexa Desktop Companion</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;padding:28px;background:#0b1220;color:#e6edf9;font:14px/1.55 system-ui,sans-serif}
+    main{max-width:560px;margin:auto}.eyebrow{font-size:10px;letter-spacing:.18em;color:#a78bfa;font-weight:800}
+    h1{font-size:27px;letter-spacing:-.04em;margin:5px 0 8px}p{color:#9fb0ca}
+    .card{background:#121e31;border:1px solid #2e405b;border-radius:16px;padding:18px;margin:16px 0}
+    .token{font:12px/1.6 ui-monospace,Consolas,monospace;color:#c4b5fd;overflow-wrap:anywhere;padding:12px;background:#09111f;border:1px solid #344968;border-radius:10px}
+    button{border:0;border-radius:9px;background:#7648d9;color:white;font-weight:700;padding:10px 13px;cursor:pointer;margin:10px 8px 0 0}
+    .muted{color:#8295b4;font-size:12px}.warning{color:#fbbf24}code{color:#d7caff}
+  </style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">OPTIONAL WINDOWS COMPANION</div>
+  <h1>Mini Alexa Desktop Bridge</h1>
+  <p>This local companion lets the Mini Alexa browser extension request a small set of approved Windows actions. It never accepts arbitrary shell commands.</p>
+  <section class="card">
+    <strong>Pairing token</strong>
+    <p class="muted">Paste this token into the Mini Alexa Browser Companion extension popup. Treat it like a password.</p>
+    <div class="token" id="token">Loading pairing details…</div>
+    <button id="copy">Copy pairing token</button>
+    <div class="muted" id="bridge"></div>
+  </section>
+  <section class="card">
+    <strong>Approved workspace</strong>
+    <p id="workspace">Loading…</p>
+    <p class="muted">Set MINI_ALEXA_WORKSPACE before launching this app to choose a different root folder. File/folder actions are restricted to this location.</p>
+  </section>
+  <section class="card">
+    <strong>Available desktop actions</strong>
+    <p>Notepad · Calculator · Chrome · Microsoft Edge · Visual Studio Code</p>
+    <p>Open existing files and folders inside the approved workspace. Read basic OS and architecture information.</p>
+    <p class="warning">Every launch/open request must be confirmed in the browser. The bridge listens only on 127.0.0.1.</p>
+  </section>
+  <p class="muted">Pairing details are stored in your Windows user profile. Only pair with your own Mini Alexa extension. Close this app to stop the local bridge.</p>
+</main>
+<script src="main.js"></script>
+</body>
+</html>
