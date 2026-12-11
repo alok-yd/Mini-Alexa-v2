@@ -21,3 +21,9 @@ services:
         value: gemini-3.6-flash,gemini-3.5-flash
       - key: YOUTUBE_API_KEY
         sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: MINI_ALEXA_ACCESS_TOKEN
+        sync: false
+      - key: PG_SSL
+        value: "true"
