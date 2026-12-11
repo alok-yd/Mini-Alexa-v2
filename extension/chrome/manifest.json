@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "Mini Alexa Browser Companion",
+  "version": "1.0.0",
+  "description": "An optional, permission-gated browser companion for Mini Alexa.",
+  "permissions": [
+    "activeTab",
+    "tabs",
+    "scripting",
+    "storage",
+    "tabGroups"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_title": "Mini Alexa Browser Companion",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.onrender.com/*",
+        "http://localhost:5173/*",
+        "http://localhost:8888/*"
+      ],
+      "js": [
+        "content-bridge.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:47474/*"
+  ]
+}

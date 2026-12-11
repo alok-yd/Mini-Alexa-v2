@@ -1,28 +1,31 @@
-# Mini Alexa v3.0 — Gemini-Powered AI Action Assistant
+# Mini Alexa v4.0 — Gemini-Powered AI Action Assistant
 
-A voice-first AI assistant with a shared natural-language action router, Gemini Live function calling, Browser Core commands, secure server-side integrations, and an in-app YouTube player. The v3.0 upgrade adds executable media actions instead of returning only generic chat responses.
+A voice-first AI assistant with a unified Gemini function-calling engine, a permission-gated Chrome/Edge companion, an optional Windows Tauri desktop companion, an in-app YouTube player and a PostgreSQL-backed Productivity Hub. The v4.0 upgrade makes typed chat and voice use the same action contract.
 
 ## Features
 
 - **Gemini Neural:** real-time, bidirectional voice conversations using Gemini Live API.
 - **Browser Core:** speech recognition and browser text-to-speech with selectable installed voices and adjustable speed.
-- **Text input:** send typed messages through the secure Gemini chat function.
+- **Text input:** send typed messages through the secure Gemini chat function even when the real-time microphone session is disconnected. Gemini can request registered actions and the browser reports their actual execution result.
 - **Camera vision:** optional camera preview; frames are sampled and sent to Gemini Live while the Live session is connected.
 - **Custom avatar:** upload a portrait and an optional pre-recorded talking video. The video is played while Gemini is speaking; this is playback-based lip-sync, not generated mouth animation. Gemini 3.8 Live has a separate Live Avatar synthesis capability, but customized reference-image avatars are access-restricted and require a separate supported configuration.
 - **Voice controls:** choose from 30 Gemini prebuilt voices or installed browser voices, select speech language, change speech speed, and enable/disable the avatar.
-- **AI Action Engine:** shared command routing for YouTube search/playback, player controls, named websites, and reminders in both Browser Core and Gemini Live.
+- **Unified AI Action Engine:** typed Gemini Chat, Browser Core and Gemini Live share a validated action contract for safe website links, YouTube search/playback, media controls, reminders, tasks, notes, approved memories, Google Calendar/Gmail actions and browser/desktop actions. Chat function calls are validated on the server and revalidated in the browser before execution.
+- **Browser Companion:** an optional Chrome/Edge Manifest V3 extension can list/switch tabs, read visible page text, scroll, find text, and perform confirmed click or non-password field-fill actions on the one site you authorize.
+- **Windows Desktop Companion:** an optional Tauri 2 app pairs with the extension using a random local token, then exposes an allowlist of desktop apps (Notepad, Calculator, Chrome, Edge, VS Code) and workspace-only file/folder opening. Launch/open actions require browser confirmation.
+- **Productivity Hub:** an optional PostgreSQL-backed workspace provides tasks, notes, reminders, user-approved memory, saved workflow plans, Google Calendar event management and Gmail draft/send. Gemini can list/create tasks, save notes and explicitly approved memories, recall those saved memories, read/create calendar events, and create/send Gmail drafts. Calendar changes, memory saves and Gmail sends require browser confirmation. A private bearer token is required; Google tokens are encrypted server-side.
 - **YouTube player:** searches embeddable videos through the server-side YouTube Data API, loads selected videos in an in-app privacy-enhanced player, and supports play, pause, resume, stop, next, mute, unmute, and volume commands. If the optional YouTube key is absent, Mini Alexa gives you a direct YouTube search link.
 - **Action reporting:** Mini Alexa reports whether an action was completed, prepared as a link, or blocked by missing configuration. It does not claim a desktop app was opened or a song was playing when that has not been verified.
 - **Website shortcuts:** direct commands for YouTube, YouTube Music, Google, Gmail, GitHub, ChatGPT, Spotify, Wikipedia, LinkedIn, and Instagram.
-- **Assistant tools:** safe HTTP/HTTPS links and local reminders. Tool results are returned with explicit success/error states and URL navigation is user-confirmed.
-- **Persistence:** settings use LocalStorage; uploaded image/video files and reminder records use browser storage.
+- **Assistant tools:** browser and desktop actions are allowlisted, validated and revalidated by the client. Page click/fill, calendar event creation, memory saving, Gmail send, and local desktop launches/opening use explicit confirmation. Tool results use success/error states and the assistant does not infer that unsupported work was completed.
+- **Persistence:** settings and avatar media use browser storage. When private storage is configured, tasks, notes, reminders, memories and workflow definitions are stored in PostgreSQL.
 - **Responsive dark UI:** designed around the reference screenshots.
 
 ## Requirements
 
 - Node.js 22.12 or newer.
 - A Gemini API key from Google AI Studio. An optional YouTube Data API v3 key enables in-app video search and playback.
-- A Render or Netlify account for deployed server-side API routes. Microphone and camera require localhost or HTTPS.
+- A Render or Netlify account for deployed Gemini routes. **Render is required** for PostgreSQL productivity storage, Google OAuth and the background push worker in this version. Microphone and camera require localhost or HTTPS.
 
 ## Run locally
 
@@ -45,6 +48,8 @@ npm start
 ```
 
 The production server uses `PORT` (default `10000`) and binds to `0.0.0.0`, just as it does on Render.
+
+The Netlify functions support Gemini Live token minting, Gemini typed chat and YouTube search. The PostgreSQL private API, Google OAuth callback and reminder push worker are implemented in the Render Node server only; deploy to Render to use those features.
 
 ## Deploy to Render
 
@@ -79,6 +84,12 @@ Add these server-side environment variables in **Render → your service → Env
 | `GEMINI_LIVE_FALLBACK_MODELS` | `gemini-3.1-flash-live-preview` |
 | `GEMINI_CHAT_FALLBACK_MODELS` | `gemini-3.6-flash,gemini-3.5-flash` |
 
+For private Productivity Hub storage, create a PostgreSQL database and add `DATABASE_URL`, plus a random `MINI_ALEXA_ACCESS_TOKEN` of at least 32 characters. Set `PG_SSL=true` when required by your database provider. Enter that token in the Workspace panel. Numbered SQL migrations are applied automatically on the first authorized private API request. The private API is currently a single-owner bearer-token gate, not a multi-user account system.
+
+For scheduled browser push reminders, generate VAPID keys with `npx web-push generate-vapid-keys`, then set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` in Render. In the Workspace panel → Reminders, select **Enable push notifications** and grant browser permission. The server polls due reminders every 15 seconds while the Render process is running. A sleeping/suspended host cannot deliver in the background, so choose an always-on service plan for time-critical notifications. Expired push subscriptions are cleaned up automatically.
+
+For Google Calendar and Gmail, create a Google Cloud **OAuth 2.0 Web application** client, enable the Google Calendar API and Gmail API, and register this exact redirect URI: `https://YOUR-RENDER-DOMAIN/api/google/callback`. Configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` in Render. Also configure `OAUTH_TOKEN_ENCRYPTION_KEY` as a base64-encoded 32-byte key. Generate one with `openssl rand -base64 32`. The app requests OpenID/email profile, Calendar events, Gmail compose and Gmail send scopes. Users still have to consent on Google's OAuth screen. OAuth refresh tokens are encrypted with AES-256-GCM and stored in PostgreSQL. Verify your OAuth consent screen, test users and API enablement before connecting.
+
 For in-app YouTube search and playback, also add **`YOUTUBE_API_KEY`** in Render → your service → Environment. Create the key in Google Cloud, enable **YouTube Data API v3**, and keep the key server-side. This variable is optional; without it, YouTube commands return a direct YouTube search link instead of playable in-app results.
 
 Never add the Gemini key as a `VITE_` variable. The browser receives only a single-use, short-lived Gemini Live token from `/api/live-token`; the permanent key stays in the server environment. `YOUTUBE_API_KEY` is also used only on the server and is never sent to the browser. After changing environment variables, redeploy/restart the service if Render does not do so automatically.
@@ -91,7 +102,7 @@ Fallback is intentionally limited to model-availability errors. Invalid API keys
 
 The Live token endpoint and browser connection explicitly use the SDK's `v1alpha` Live/ephemeral-token path. This is required because `@google/genai` 3.x defaults to the stable `v1` API, while its Live/ephemeral-token SDK flow uses the alpha API version. See [Google's SDK API-version notes](https://github.com/googleapis/js-genai/blob/main/CHANGELOG.md) and [Live SDK implementation](https://github.com/googleapis/js-genai/blob/main/src/live.ts).
 
-The server exposes `GET /health` for Render health checks and serves the frontend plus `POST /api/live-token`, `POST /api/chat`, and `GET /api/youtube/search?q=...`. It reads Render's `PORT` environment variable and listens on `0.0.0.0`. See the [Render Web Services documentation](https://render.com/docs/web-services) and [Blueprint specification](https://render.com/docs/blueprint-spec).
+The server exposes `GET /health` for Render health checks and serves the frontend plus `POST /api/live-token`, `POST /api/chat`, `GET /api/youtube/search?q=...`, and token-gated `/api/private/*` productivity endpoints. It reads Render's `PORT` environment variable and listens on `0.0.0.0`. See the [Render Web Services documentation](https://render.com/docs/web-services) and [Blueprint specification](https://render.com/docs/blueprint-spec).
 
 ## Deploy to Netlify
 
@@ -118,7 +129,9 @@ The server exposes `GET /health` for Render health checks and serves the fronten
 - Browser Core relies on the Web Speech APIs. Speech recognition is best supported in Chromium-based browsers; other browsers may require Gemini Neural or typed input. Browser Core uses a deterministic action router for common commands and sends unrecognized prompts to Gemini chat.
 - Camera input is sent only when the camera is enabled and Gemini Neural is connected. Turn the camera off to stop capture.
 - Custom portraits and videos are stored locally in IndexedDB and are not uploaded to our backend. Clearing browser site data removes them.
-- Local reminders are stored on the device and fire while the app page is open. If the browser or device is fully closed, the browser may suspend timers; reliable closed-app push reminders require a separate push service and subscription backend.
+- Without private storage, local reminders are stored on the device and fire while the app page is open. With private storage connected, assistant-created reminders are stored in PostgreSQL. Background browser push requires VAPID keys, a browser subscription, notification permission and an always-on Render process.
+- Workflow definitions can be saved, validated, previewed and run sequentially with dependencies, read-only retry policies, per-step results, user cancellation between steps and persistent execution history. Scheduled workflow triggers, parallel execution and autonomous AI-generated saved workflows are not included yet.
+- Autonomous workflow execution, Windows volume/dark-mode control, screenshot capture and arbitrary file/process access are not included. The Tauri companion is a starter Windows build that must be compiled and paired locally. Google Calendar/Gmail require your OAuth credentials and consent; push notifications require VAPID keys and an always-on Render process for dependable timing.
 - Uploaded video is an optional prerecorded animation. This version does not synthesize new lip movements from generated audio.
 
 ## Commands
@@ -127,6 +140,7 @@ The server exposes `GET /health` for Render health checks and serves the fronten
 npm run dev        # Netlify Dev + Vite + local functions
 npm run dev:vite   # Frontend only
 npm run typecheck  # TypeScript checks
+npm test            # Node unit tests
 npm run build      # Type-check and production build
 npm start          # Production Node server (run after npm run build)
 npm run preview    # Preview the production build
@@ -141,6 +155,9 @@ src/
   services/browserCore.ts Browser SpeechRecognition + SpeechSynthesis
   services/commandRouter.ts Natural-language action routing
   components/YouTubePanel.tsx YouTube search results and embedded player
+  components/ProductivityPanel.tsx Tasks, notes, reminders, approved memory and workflows
+  services/actionExecutor.ts Shared safe browser action executor
+  services/privateApi.ts Token-gated productivity API client
   lib/storage.ts          Local settings, IndexedDB avatar media, reminders
   lib/reminders.ts        Local reminder scheduler
   styles.css              Responsive assistant and settings UI
@@ -149,6 +166,13 @@ netlify/functions/
   chat.mts                Netlify Gemini text-chat endpoint
   youtube-search.mts      Netlify YouTube Data API search endpoint
 server.mjs                Render/Node production server and API routes
+server/privateApi.mjs     Token-gated PostgreSQL productivity APIs
+server/database.mjs       PostgreSQL connection and migrations
+server/migrations/        PostgreSQL schema migrations
+server/googleWorkspace.mjs Google OAuth, Calendar and Gmail services
+shared/actionRegistry.mjs Shared model/server/browser action contract
+extension/chrome/         Optional Chrome/Edge browser companion
+desktop/windows-tauri/     Optional Tauri Windows desktop companion
 render.yaml               Render Blueprint configuration
 public/
   audio-processor.js      AudioWorklet microphone processor
@@ -165,4 +189,33 @@ public/
 - [ ] Test portrait/video uploads, clear, and restore-default actions.
 - [ ] Test Browser Core in Chrome or Edge.
 - [ ] Test a YouTube search, URL link, and reminder.
+- [ ] Configure PostgreSQL, `MINI_ALEXA_ACCESS_TOKEN` and test task/note persistence.
+- [ ] Configure Google OAuth and verify Calendar/Gmail operations with a test account.
+- [ ] Configure VAPID keys and test browser push notifications.
+- [ ] Build and pair the Windows Tauri companion; test app launch and workspace opening.
 - [ ] Review Google API usage and configure quotas/limits.
+
+## Saved workflow step format
+
+Create workflows in Workspace → Workflows as a JSON array. Each action is validated against the shared action registry when the workflow is saved and previewed.
+
+```json
+[
+  {
+    "id": "step-1",
+    "action": "list_tasks",
+    "args": {}
+  },
+  {
+    "id": "step-2",
+    "action": "create_task",
+    "args": {
+      "title": "Revise operating systems",
+      "priority": "high"
+    },
+    "depends_on": ["step-1"]
+  }
+]
+```
+
+Supported steps include the registered task/note/memory tools, reminders, YouTube/media, authorized browser operations, Calendar/Gmail, and paired desktop actions. Use `retries` (0–2) only for read-only actions; use `continue_on_error: true` to allow independent later steps to proceed after a failure. Dependencies must refer to earlier steps. The browser tab must remain open while the client-side workflow runs. Each workflow requires a top-level user confirmation and sensitive actions may show their own confirmation as well.

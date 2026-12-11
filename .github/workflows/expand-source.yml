@@ -19,9 +19,9 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Validate Render server syntax
-        run: node --check server.mjs && node --check server/modelFallback.mjs
+        run: node --check server.mjs && node --check server/modelFallback.mjs && node --check server/chat.mjs && node --check shared/actionRegistry.mjs && node --check extension/chrome/service-worker.js && node --check extension/chrome/content-bridge.js && node --check extension/chrome/popup.js && node --check server/privateApi.mjs && node --check server/database.mjs && node --check server/googleWorkspace.mjs && node --check server/notificationWorker.mjs && node --check public/service-worker.js
       - name: Test Gemini model selection and fallback
-        run: node --test server/modelFallback.test.mjs
+        run: node --test server/*.test.mjs
       - name: Type-check and production build
         run: npm run build
       - name: Smoke-test Render web server
@@ -49,3 +49,13 @@ jobs:
           test "$CHAT_STATUS" = "503"
           test "$LIVE_STATUS" = "503"
           test "$YOUTUBE_STATUS" = "503"
+
+  desktop-companion-check:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Check Windows desktop companion
+        run: cargo check --manifest-path desktop/windows-tauri/Cargo.toml

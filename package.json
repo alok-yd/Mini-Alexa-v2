@@ -1,7 +1,7 @@
 {
   "name": "mini-alexa-v2",
   "private": true,
-  "version": "3.0.0",
+  "version": "4.0.0",
   "type": "module",
   "scripts": {
     "dev": "netlify dev",
@@ -10,13 +10,17 @@
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc -b --pretty false",
     "clean": "rm -rf dist",
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "test": "node --test server/*.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
     "lucide-react": "^0.468.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "pg": "^8.16.3",
+    "googleapis": "^144.0.0",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.15.30",

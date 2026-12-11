@@ -5,6 +5,11 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { getGeminiErrorMessage, getModelCandidates, runWithModelFallback } from './server/modelFallback.mjs';
+import { generateAssistantResponse } from './server/chat.mjs';
+import { handlePrivateApi } from './server/privateApi.mjs';
+import { closeDatabase } from './server/database.mjs';
+import { handleGoogleOAuthCallback } from './server/googleWorkspace.mjs';
+import { startReminderWorker, stopReminderWorker } from './server/notificationWorker.mjs';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const DIST = resolve(ROOT, 'dist');
@@ -13,11 +18,6 @@ const LIVE_MODELS = getModelCandidates(
   process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live',
   process.env.GEMINI_LIVE_FALLBACK_MODELS,
   ['gemini-3.1-flash-live-preview'],
-);
-const CHAT_MODELS = getModelCandidates(
-  process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash',
-  process.env.GEMINI_CHAT_FALLBACK_MODELS,
-  ['gemini-3.6-flash', 'gemini-3.5-flash'],
 );
 const MAX_BODY_BYTES = 16 * 1024;
 const youtubeSearchWindows = new Map();
@@ -189,30 +189,10 @@ async function handleChat(request, response) {
       return sendJson(response, 413, { error: 'Message is too long. Please keep it under 8,000 characters.' });
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-    const selected = await runWithModelFallback({
-      candidates: CHAT_MODELS,
-      service: 'Gemini chat',
-      invoke: (model) => ai.models.generateContent({
-        model,
-        contents: message,
-        config: {
-          systemInstruction: 'You are Mini Alexa, a friendly and capable personal AI assistant. Be natural, helpful, accurate, and concise. Do not claim to have executed actions outside the browser.',
-          temperature: 0.7,
-          maxOutputTokens: 900,
-        },
-      }),
-    });
-
-    const text = selected.value.text?.trim();
-    if (!text) throw new Error('Gemini returned an empty response.');
-    return sendJson(response, 200, {
-      text,
-      model: selected.model,
-      fallbackUsed: selected.fallbackUsed,
-    });
+    const result = await generateAssistantResponse({ message, apiKey, disableTools: body.disableTools === true });
+    return sendJson(response, 200, result);
   } catch (error) {
-    console.error('Gemini text response failed:', error);
+    console.error('Gemini text/action response failed:', error);
     const status = Number(error?.statusCode) || (error?.name === 'ModelFallbackError' ? 503 : 502);
     return sendJson(response, status, {
       error: getGeminiErrorMessage(error, apiKey, 'Gemini text response'),
@@ -347,12 +327,17 @@ async function handleRequest(request, response) {
       return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: 'GET, HEAD' });
     }
     response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    return response.end(JSON.stringify({ status: 'ok', geminiConfigured: Boolean(process.env.GEMINI_API_KEY), youtubeConfigured: Boolean(process.env.YOUTUBE_API_KEY) }));
+    return response.end(JSON.stringify({ status: 'ok', geminiConfigured: Boolean(process.env.GEMINI_API_KEY), youtubeConfigured: Boolean(process.env.YOUTUBE_API_KEY), databaseConfigured: Boolean(process.env.DATABASE_URL), privateApiConfigured: Boolean(process.env.MINI_ALEXA_ACCESS_TOKEN) }));
   }
 
+  if (pathname === '/api/google/callback') {
+    if (request.method !== 'GET') return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: 'GET' });
+    return handleGoogleOAuthCallback(request, response);
+  }
   if (pathname === '/api/live-token') return handleLiveToken(request, response);
   if (pathname === '/api/chat') return handleChat(request, response);
   if (pathname === '/api/youtube/search') return handleYouTubeSearch(request, response, new URL(request.url || '/', 'http://localhost'));
+  if (pathname.startsWith('/api/private/')) return handlePrivateApi(request, response, pathname, readJsonBody, sendJson);
   if (pathname.startsWith('/api/')) return sendJson(response, 404, { error: 'API route not found.' });
 
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -362,6 +347,9 @@ async function handleRequest(request, response) {
 }
 
 async function start() {
+  if (process.env.MINI_ALEXA_ACCESS_TOKEN && process.env.MINI_ALEXA_ACCESS_TOKEN.length < 32) {
+    throw new Error('MINI_ALEXA_ACCESS_TOKEN must contain at least 32 characters.');
+  }
   if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65_535) {
     throw new Error('PORT must be a valid TCP port number.');
   }
@@ -385,16 +373,19 @@ async function start() {
   server.keepAliveTimeout = 5_000;
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log('Mini Alexa v3.0 is listening on 0.0.0.0:' + PORT);
+    console.log('Mini Alexa v4.0 is listening on 0.0.0.0:' + PORT);
+    startReminderWorker();
   });
 
   const shutdown = (signal) => {
     console.log(signal + ' received; closing HTTP server.');
+    stopReminderWorker();
     server.close((error) => {
       if (error) {
         console.error('HTTP server shutdown failed:', error);
         process.exitCode = 1;
       }
+      void closeDatabase().catch((dbError) => console.error('Database shutdown failed:', dbError));
     });
     setTimeout(() => {
       console.error('Forced shutdown after timeout.');

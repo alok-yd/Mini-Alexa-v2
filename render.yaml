@@ -19,3 +19,25 @@ services:
         value: gemini-3.8-flash
       - key: GEMINI_CHAT_FALLBACK_MODELS
         value: gemini-3.6-flash,gemini-3.5-flash
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: MINI_ALEXA_ACCESS_TOKEN
+        sync: false
+      - key: PG_SSL
+        value: "true"
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: OAUTH_TOKEN_ENCRYPTION_KEY
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
