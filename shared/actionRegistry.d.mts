@@ -1,5 +1,6 @@
 export type MediaActionName = 'play' | 'pause' | 'resume' | 'stop' | 'next' | 'volume_up' | 'volume_down' | 'mute' | 'unmute';
 export type BrowserActionName = 'browser_active_tab' | 'browser_list_tabs' | 'browser_close_tab' | 'browser_read_page';
+export type DesktopActionName = 'desktop_get_system_info';
 
 export type MiniAlexaAction =
   | { name: 'open_url'; args: { url: string }; requiresClient: true }
@@ -10,7 +11,10 @@ export type MiniAlexaAction =
   | { name: 'browser_switch_tab' | 'browser_scroll_page'; args: { direction: 'next' | 'previous' | 'up' | 'down' }; requiresClient: true }
   | { name: 'browser_find_text'; args: { query: string }; requiresClient: true }
   | { name: 'browser_click_text'; args: { text: string }; requiresClient: true }
-  | { name: 'browser_fill_field'; args: { selector: string; value: string }; requiresClient: true };
+  | { name: 'browser_fill_field'; args: { selector: string; value: string }; requiresClient: true }
+  | { name: DesktopActionName; args: Record<string, never>; requiresClient: true }
+  | { name: 'desktop_open_app'; args: { app: 'notepad' | 'calculator' | 'chrome' | 'edge' | 'vscode' }; requiresClient: true }
+  | { name: 'desktop_open_workspace_path'; args: { path: string }; requiresClient: true };
 
 export declare const ACTION_TOOL_DECLARATIONS: readonly {
   name: string;
