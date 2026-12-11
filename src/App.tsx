@@ -690,7 +690,7 @@ export default function App() {
 
       <footer className="footer-note">Mini Alexa v4.0 <span>·</span> Voice, vision, actions and media assistant</footer>
 
-      {productivityOpen ? <ProductivityPanel onClose={() => setProductivityOpen(false)} /> : null}
+      {productivityOpen ? <ProductivityPanel onClose={() => setProductivityOpen(false)} onYouTubeSearch={searchYouTube} onMediaControl={controlYouTube} onActionLink={(label, url) => addMessage('system', label, url)} /> : null}
 
       {settingsOpen ? <SettingsPanel
         settings={settings} onChange={updateSettings} onClose={() => setSettingsOpen(false)}
