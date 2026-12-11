@@ -5,6 +5,7 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { getGeminiErrorMessage, getModelCandidates, runWithModelFallback } from './server/modelFallback.mjs';
+import { generateAssistantResponse } from './server/chat.mjs';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const DIST = resolve(ROOT, 'dist');
@@ -189,30 +190,10 @@ async function handleChat(request, response) {
       return sendJson(response, 413, { error: 'Message is too long. Please keep it under 8,000 characters.' });
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-    const selected = await runWithModelFallback({
-      candidates: CHAT_MODELS,
-      service: 'Gemini chat',
-      invoke: (model) => ai.models.generateContent({
-        model,
-        contents: message,
-        config: {
-          systemInstruction: 'You are Mini Alexa, a friendly and capable personal AI assistant. Be natural, helpful, accurate, and concise. Do not claim to have executed actions outside the browser.',
-          temperature: 0.7,
-          maxOutputTokens: 900,
-        },
-      }),
-    });
-
-    const text = selected.value.text?.trim();
-    if (!text) throw new Error('Gemini returned an empty response.');
-    return sendJson(response, 200, {
-      text,
-      model: selected.model,
-      fallbackUsed: selected.fallbackUsed,
-    });
+    const result = await generateAssistantResponse({ message, apiKey });
+    return sendJson(response, 200, result);
   } catch (error) {
-    console.error('Gemini text response failed:', error);
+    console.error('Gemini text/action response failed:', error);
     const status = Number(error?.statusCode) || (error?.name === 'ModelFallbackError' ? 503 : 502);
     return sendJson(response, status, {
       error: getGeminiErrorMessage(error, apiKey, 'Gemini text response'),
