@@ -28,7 +28,8 @@ test('404 model availability errors are eligible for fallback', () => {
   );
 });
 
-test('quota and unrelated permission errors do not trigger model fallback', () => {
+test('model-specific permission errors can fall back, but quota and project errors cannot', () => {
+  assert.equal(isModelUnavailable({ status: 403, message: 'The model is not enabled for this project.' }), true);
   assert.equal(isModelUnavailable({ status: 429, message: 'Quota exceeded.' }), false);
   assert.equal(isModelUnavailable({ status: 403, message: 'Permission denied for this project.' }), false);
 });
