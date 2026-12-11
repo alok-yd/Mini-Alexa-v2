@@ -1,5 +1,5 @@
 import { GoogleGenAI, Modality, Type } from '@google/genai';
-import type { AvatarSettings, MediaControlAction, VoiceLiveCallbacks } from '../types';
+import type { AvatarSettings, VoiceLiveCallbacks } from '../types';
 import { executeClientAction } from './actionExecutor';
 
 const DEFAULT_MODEL = 'gemini-3.8-live';
