@@ -1,5 +1,9 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { ensureDatabase } from './database.mjs';
+import {
+  createGoogleAuthorizationUrl, createCalendarEvent, createGmailDraft, disconnectGoogle,
+  getGoogleStatus, listCalendarEvents, sendGmailMessage,
+} from './googleWorkspace.mjs';
 
 function tokenMatches(request) {
   const expected = process.env.MINI_ALEXA_ACCESS_TOKEN;
@@ -242,6 +246,46 @@ async function handleWorkflows(request, response, parts, readJsonBody, sendJson,
   return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: id ? 'POST' : 'GET, POST' });
 }
 
+async function handleGoogle(request, response, parts, readJsonBody, sendJson, db) {
+  const action = parts[0];
+  const subAction = parts[1];
+
+  if (action === 'status' && request.method === 'GET') {
+    return sendJson(response, 200, await getGoogleStatus(db));
+  }
+  if (action === 'connect' && request.method === 'POST') {
+    const authUrl = await createGoogleAuthorizationUrl(db);
+    return sendJson(response, 200, { authUrl });
+  }
+  if (action === 'disconnect' && request.method === 'DELETE') {
+    return sendJson(response, 200, await disconnectGoogle(db));
+  }
+  if (action === 'calendar' && subAction === 'events' && request.method === 'GET') {
+    const query = new URL(request.url || '/', 'http://localhost').searchParams;
+    const events = await listCalendarEvents(db, {
+      timeMin: query.get('from') || undefined,
+      timeMax: query.get('to') || undefined,
+      maxResults: query.get('maxResults') || undefined,
+    });
+    return sendJson(response, 200, { events });
+  }
+  if (action === 'calendar' && subAction === 'events' && request.method === 'POST') {
+    const event = await createCalendarEvent(db, await readJsonBody(request));
+    return sendJson(response, 201, { event });
+  }
+  if (action === 'gmail' && subAction === 'drafts' && request.method === 'POST') {
+    const draft = await createGmailDraft(db, await readJsonBody(request));
+    return sendJson(response, 201, { draft });
+  }
+  if (action === 'gmail' && subAction === 'send' && request.method === 'POST') {
+    const result = await sendGmailMessage(db, await readJsonBody(request));
+    return sendJson(response, 200, result);
+  }
+  return sendJson(response, 405, { error: 'Google integration method or route not supported.' }, {
+    Allow: 'GET, POST, DELETE',
+  });
+}
+
 /** Handles the private PostgreSQL-backed API; returns false for unrelated paths. */
 export async function handlePrivateApi(request, response, pathname, readJsonBody, sendJson) {
   if (!pathname.startsWith('/api/private/')) return false;
@@ -268,6 +312,7 @@ export async function handlePrivateApi(request, response, pathname, readJsonBody
       reminders: handleReminders,
       memory: handleMemory,
       workflows: handleWorkflows,
+      google: handleGoogle,
     };
     const handler = handlers[resource];
     if (!handler) {
