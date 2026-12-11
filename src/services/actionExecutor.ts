@@ -102,6 +102,20 @@ export async function executeClientAction(
       if (!result.success && result.message.includes('extension did not respond')) {
         return { ...result, message: 'Browser automation needs the Mini Alexa extension. Install extension/chrome, then authorize the target website from the extension popup.' };
       }
+      const data = result as ActionExecutionResult & { title?: string; url?: string; text?: string; headings?: string[]; tabs?: Array<{ title: string; url: string }> };
+      if (action.name === 'browser_read_page' && data.success) {
+        return {
+          success: true,
+          message: `Read visible content from ${data.title || 'the authorized webpage'}.`,
+          data: { title: data.title || '', url: data.url || '', headings: data.headings || [], text: data.text || '' },
+        };
+      }
+      if (action.name === 'browser_list_tabs' && data.success) {
+        return { success: true, message: `Found ${data.tabs?.length || 0} browser tabs.`, data: { tabs: data.tabs || [] } };
+      }
+      if (action.name === 'browser_active_tab' && data.success) {
+        return { success: true, message: `The authorized tab is ${data.title || data.url}.`, data: { title: data.title || '', url: data.url || '' } };
+      }
       return result;
     }
     default:
