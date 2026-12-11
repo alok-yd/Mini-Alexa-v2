@@ -1,6 +1,7 @@
 import { normalizeActionCall } from '../../shared/actionRegistry.mjs';
 import type { MiniAlexaAction } from '../../shared/actionRegistry.mjs';
 import type { ActionOutcome, MediaControlAction } from '../types';
+import { getPrivateApiToken, privateApiRequest } from './privateApi';
 
 export interface ClientActionCallbacks {
   onYouTubeSearch: (query: string, autoplay: boolean) => Promise<ActionOutcome>;
@@ -81,12 +82,31 @@ export async function executeClientAction(
     }
     case 'set_reminder': {
       const dueAt = Date.now() + action.args.delay_minutes * 60_000;
+      if (getPrivateApiToken()) {
+        try {
+          await privateApiRequest('reminders', {
+            method: 'POST',
+            body: { task: action.args.task, dueAt: new Date(dueAt).toISOString() },
+          });
+          return {
+            success: true,
+            message: `Saved a persistent reminder for “${action.args.task}” at ${new Date(dueAt).toLocaleString()}.`,
+          };
+        } catch (error) {
+          return {
+            success: false,
+            message: error instanceof Error
+              ? `The reminder could not be saved to private storage: ${error.message}`
+              : 'The reminder could not be saved to private storage.',
+          };
+        }
+      }
       window.dispatchEvent(new CustomEvent('mini-alexa:create-reminder', {
         detail: { task: action.args.task, dueAt },
       }));
       return {
         success: true,
-        message: `Created a browser reminder for “${action.args.task}”. It will notify while this browser app is active.`,
+        message: `Created a local browser reminder for “${action.args.task}”. Connect the Productivity Hub to save reminders persistently across devices.`,
       };
     }
     case 'browser_active_tab':
