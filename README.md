@@ -83,6 +83,8 @@ Add these server-side environment variables in **Render → your service → Env
 
 For private Productivity Hub storage, create a PostgreSQL database and add `DATABASE_URL`, plus a random `MINI_ALEXA_ACCESS_TOKEN` of at least 32 characters. Set `PG_SSL=true` when required by your database provider. Enter that token in the Workspace panel. Numbered SQL migrations are applied automatically on the first authorized private API request. The private API is currently a single-owner bearer-token gate, not a multi-user account system.
 
+For scheduled browser push reminders, generate VAPID keys with `npx web-push generate-vapid-keys`, then set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` in Render. In the Workspace panel → Reminders, select **Enable push notifications** and grant browser permission. The server polls due reminders every 15 seconds while the Render process is running. A sleeping/suspended host cannot deliver in the background, so choose an always-on service plan for time-critical notifications. Expired push subscriptions are cleaned up automatically.
+
 For Google Calendar and Gmail, create a Google Cloud **OAuth 2.0 Web application** client, enable the Google Calendar API and Gmail API, and register this exact redirect URI: `https://YOUR-RENDER-DOMAIN/api/google/callback`. Configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` in Render. Also configure `OAUTH_TOKEN_ENCRYPTION_KEY` as a base64-encoded 32-byte key. Generate one with `openssl rand -base64 32`. The app requests OpenID/email profile, Calendar events, Gmail compose and Gmail send scopes. Users still have to consent on Google's OAuth screen. OAuth refresh tokens are encrypted with AES-256-GCM and stored in PostgreSQL. Verify your OAuth consent screen, test users and API enablement before connecting.
 
 For in-app YouTube search and playback, also add **`YOUTUBE_API_KEY`** in Render → your service → Environment. Create the key in Google Cloud, enable **YouTube Data API v3**, and keep the key server-side. This variable is optional; without it, YouTube commands return a direct YouTube search link instead of playable in-app results.
@@ -126,7 +128,7 @@ The server exposes `GET /health` for Render health checks and serves the fronten
 - Custom portraits and videos are stored locally in IndexedDB and are not uploaded to our backend. Clearing browser site data removes them.
 - Without private storage, local reminders are stored on the device and fire while the app page is open. With private storage connected, Mini Alexa's reminder tool saves records in PostgreSQL; automatic delivery after the browser closes still requires the push worker and VAPID setup, which are not part of this release.
 - Saved workflows can be created and previewed, but workflow preview does not execute steps. The autonomous workflow runner is not enabled yet.
-- A native Tauri desktop companion and durable push-notification delivery are not yet included. The browser companion cannot launch local Windows applications. Google Calendar and Gmail are implemented but require your Google OAuth credentials and user consent before use.
+- A native Tauri desktop companion and autonomous workflow execution are not yet included. Google Calendar/Gmail require your OAuth credentials and consent; push notifications require VAPID keys and an always-on Render process for dependable timing.
 - Uploaded video is an optional prerecorded animation. This version does not synthesize new lip movements from generated audio.
 
 ## Commands
@@ -183,4 +185,7 @@ public/
 - [ ] Test portrait/video uploads, clear, and restore-default actions.
 - [ ] Test Browser Core in Chrome or Edge.
 - [ ] Test a YouTube search, URL link, and reminder.
+- [ ] Configure PostgreSQL, `MINI_ALEXA_ACCESS_TOKEN` and test task/note persistence.
+- [ ] Configure Google OAuth and verify Calendar/Gmail operations with a test account.
+- [ ] Configure VAPID keys and test browser push notifications.
 - [ ] Review Google API usage and configure quotas/limits.
