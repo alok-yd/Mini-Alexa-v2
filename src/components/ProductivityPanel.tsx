@@ -219,9 +219,12 @@ export function ProductivityPanel({ onClose }: { onClose: () => void }) {
       const registration = await navigator.serviceWorker.register('/service-worker.js');
       await navigator.serviceWorker.ready;
       const existing = await registration.pushManager.getSubscription();
+      const publicKeyBytes = base64UrlToBytes(config.publicKey);
+      const applicationServerKey = new ArrayBuffer(publicKeyBytes.byteLength);
+      new Uint8Array(applicationServerKey).set(publicKeyBytes);
       const subscription = existing || await registration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: base64UrlToBytes(config.publicKey),
+        applicationServerKey,
       });
       await privateApiRequest('notifications/subscribe', {
         method: 'POST',
