@@ -283,6 +283,7 @@ export class GeminiLiveService {
         status: outcome.success ? 'ok' : 'error',
         retryable: false,
         message: outcome.message,
+        ...(outcome.data ? { data: outcome.data } : {}),
       },
       label: outcome.message,
       url: outcome.url,
