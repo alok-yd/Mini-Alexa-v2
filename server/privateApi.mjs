@@ -1,5 +1,6 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { ensureDatabase } from './database.mjs';
+import { normalizeActionCall } from '../shared/actionRegistry.mjs';
 import {
   createGoogleAuthorizationUrl, createCalendarEvent, createGmailDraft, disconnectGoogle,
   getGoogleStatus, listCalendarEvents, sendGmailMessage,
@@ -215,8 +216,47 @@ async function handleMemory(request, response, parts, readJsonBody, sendJson, db
   return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: id ? 'DELETE' : 'GET, POST' });
 }
 
+const RETRYABLE_WORKFLOW_ACTIONS = new Set([
+  'list_tasks', 'list_calendar_events', 'browser_active_tab', 'browser_list_tabs',
+  'browser_read_page', 'browser_find_text', 'desktop_get_system_info',
+]);
+
+function validateWorkflowSteps(definition) {
+  const rawSteps = definition?.steps;
+  if (!Array.isArray(rawSteps) || rawSteps.length === 0 || rawSteps.length > 20) {
+    throw bad('A workflow must contain between 1 and 20 steps.');
+  }
+  const seen = new Set();
+  return rawSteps.map((raw, index) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad(`Workflow step ${index + 1} must be an object.`);
+    const id = cleanString(raw.id ?? `step-${index + 1}`, 64, `Step ${index + 1} ID`, true);
+    if (seen.has(id)) throw bad(`Workflow step ID “${id}” is duplicated.`);
+    const actionName = cleanString(raw.action, 80, `Step ${id} action`, true);
+    const action = normalizeActionCall(actionName, raw.args ?? {});
+    if (!action) throw bad(`Workflow step “${id}” uses an unsupported action or invalid parameters.`);
+    const dependsOn = raw.depends_on === undefined ? [] : raw.depends_on;
+    if (!Array.isArray(dependsOn) || dependsOn.length > 20 || dependsOn.some((item) => typeof item !== 'string' || !seen.has(item))) {
+      throw bad(`Workflow step “${id}” dependencies must refer to earlier step IDs.`);
+    }
+    const retries = raw.retries === undefined ? 0 : Number(raw.retries);
+    if (!Number.isInteger(retries) || retries < 0 || retries > 2) throw bad(`Workflow step “${id}” retries must be between 0 and 2.`);
+    if (retries > 0 && !RETRYABLE_WORKFLOW_ACTIONS.has(action.name)) {
+      throw bad(`Workflow step “${id}” is not read-only and cannot be automatically retried.`);
+    }
+    seen.add(id);
+    return {
+      id,
+      action: action.name,
+      args: action.args,
+      depends_on: dependsOn,
+      retries,
+    };
+  });
+}
+
 async function handleWorkflows(request, response, parts, readJsonBody, sendJson, db) {
   const id = parts[0] ? parseId(parts[0]) : null;
+
   if (request.method === 'GET' && !id) {
     const result = await db.query('SELECT * FROM automation_workflows ORDER BY updated_at DESC LIMIT 100');
     return sendJson(response, 200, { workflows: result.rows });
@@ -232,18 +272,60 @@ async function handleWorkflows(request, response, parts, readJsonBody, sendJson,
     );
     return sendJson(response, 201, { workflow: result.rows[0] });
   }
+
+  if (request.method === 'GET' && id && parts[1] === 'executions') {
+    const result = await db.query(
+      'SELECT * FROM workflow_executions WHERE workflow_id = $1 ORDER BY started_at DESC LIMIT 30',
+      [id],
+    );
+    return sendJson(response, 200, { executions: result.rows });
+  }
+
+  if (request.method === 'GET' && id && !parts[1]) {
+    const result = await db.query('SELECT * FROM automation_workflows WHERE id = $1', [id]);
+    if (!result.rowCount) throw bad('Workflow not found.', 404);
+    return sendJson(response, 200, { workflow: result.rows[0] });
+  }
+
   if (request.method === 'POST' && id && parts[1] === 'preview') {
     const workflow = await db.query('SELECT * FROM automation_workflows WHERE id = $1', [id]);
     if (!workflow.rowCount) throw bad('Workflow not found.', 404);
-    const definition = workflow.rows[0].definition || {};
-    const plan = Array.isArray(definition.steps) ? definition.steps.slice(0, 20) : [];
+    const plan = validateWorkflowSteps(workflow.rows[0].definition || {});
     const execution = await db.query(
       'INSERT INTO workflow_executions (id,workflow_id,status,plan) VALUES ($1,$2,\'preview\',$3) RETURNING *',
       [randomUUID(), id, plan],
     );
     return sendJson(response, 200, { preview: execution.rows[0], requiresApproval: true });
   }
-  return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: id ? 'POST' : 'GET, POST' });
+
+  if (request.method === 'POST' && id && parts[1] === 'execute') {
+    const body = await readJsonBody(request);
+    if (body.confirmed !== true) throw bad('Explicit user confirmation is required before executing a workflow.', 403);
+    const workflow = await db.query('SELECT * FROM automation_workflows WHERE id = $1', [id]);
+    if (!workflow.rowCount) throw bad('Workflow not found.', 404);
+    const plan = validateWorkflowSteps(workflow.rows[0].definition || {});
+    const execution = await db.query(
+      'INSERT INTO workflow_executions (id,workflow_id,status,plan,step_results) VALUES ($1,$2,\'running\',$3,\'[]\'::jsonb) RETURNING *',
+      [randomUUID(), id, plan],
+    );
+    return sendJson(response, 202, { execution: execution.rows[0], plan });
+  }
+
+  if (request.method === 'PATCH' && id && parts[1] === 'executions' && parts[2]) {
+    const executionId = parseId(parts[2]);
+    const body = parseObject(await readJsonBody(request), 'Execution update');
+    const status = body.status;
+    if (!['running', 'completed', 'failed', 'cancelled'].includes(status)) throw bad('Workflow execution status is invalid.');
+    if (!Array.isArray(body.stepResults) || body.stepResults.length > 20) throw bad('Workflow step results must be an array with at most 20 entries.');
+    const result = await db.query(
+      'UPDATE workflow_executions SET status = $3, step_results = $4, completed_at = CASE WHEN $3 = \'running\' THEN NULL ELSE NOW() END WHERE id = $1 AND workflow_id = $2 RETURNING *',
+      [executionId, id, status, body.stepResults],
+    );
+    if (!result.rowCount) throw bad('Workflow execution not found.', 404);
+    return sendJson(response, 200, { execution: result.rows[0] });
+  }
+
+  return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: id ? 'GET, POST, PATCH' : 'GET, POST' });
 }
 
 async function handleNotifications(request, response, parts, readJsonBody, sendJson, db) {
