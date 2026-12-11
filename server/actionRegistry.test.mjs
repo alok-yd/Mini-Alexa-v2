@@ -72,3 +72,8 @@ test('validates calendar date ranges and Gmail draft payloads', () => {
   }), null);
   assert.equal(normalizeActionCall('send_gmail_draft', { draft_id: 'draft-123' })?.name, 'send_gmail_draft');
 });
+
+test('exposes an argument-free approved-memory retrieval action', () => {
+  assert.deepEqual(normalizeActionCall('list_approved_memories', {})?.args, {});
+  assert.equal(normalizeActionCall('list_approved_memories', { include_unapproved: true }), null);
+});
