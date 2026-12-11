@@ -4,12 +4,21 @@ import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Modality } from '@google/genai';
+import { getGeminiErrorMessage, getModelCandidates, runWithModelFallback } from './server/modelFallback.mjs';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const DIST = resolve(ROOT, 'dist');
 const PORT = Number.parseInt(process.env.PORT || '10000', 10);
-const LIVE_MODEL = process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live';
-const CHAT_MODEL = process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash';
+const LIVE_MODELS = getModelCandidates(
+  process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live',
+  process.env.GEMINI_LIVE_FALLBACK_MODELS,
+  ['gemini-3.1-flash-live-preview'],
+);
+const CHAT_MODELS = getModelCandidates(
+  process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash',
+  process.env.GEMINI_CHAT_FALLBACK_MODELS,
+  ['gemini-3.6-flash', 'gemini-3.5-flash'],
+);
 const MAX_BODY_BYTES = 16 * 1024;
 
 const MIME_TYPES = {
@@ -92,36 +101,43 @@ async function handleLiveToken(request, response) {
 
   try {
     await readJsonBody(request);
-    const ai = new GoogleGenAI({ apiKey });
+    // Ephemeral token creation is available on v1alpha in the current GenAI SDK.
+    const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1alpha' });
     const now = Date.now();
-    const token = await ai.authTokens.create({
-      config: {
-        uses: 1,
-        expireTime: new Date(now + 30 * 60_000).toISOString(),
-        newSessionExpireTime: new Date(now + 60_000).toISOString(),
-        liveConnectConstraints: {
-          model: LIVE_MODEL,
-          config: {
-            responseModalities: [Modality.AUDIO],
-            inputAudioTranscription: {},
-            outputAudioTranscription: {},
-            sessionResumption: {},
+    const selected = await runWithModelFallback({
+      candidates: LIVE_MODELS,
+      service: 'Gemini Live',
+      invoke: (model) => ai.authTokens.create({
+        config: {
+          uses: 1,
+          expireTime: new Date(now + 30 * 60_000).toISOString(),
+          newSessionExpireTime: new Date(now + 60_000).toISOString(),
+          liveConnectConstraints: {
+            model,
+            config: {
+              responseModalities: [Modality.AUDIO],
+              inputAudioTranscription: {},
+              outputAudioTranscription: {},
+              sessionResumption: {},
+            },
           },
         },
-      },
+      }),
     });
+    const token = selected.value;
 
     if (!token.name) throw new Error('Gemini did not return an ephemeral session token.');
     return sendJson(response, 200, {
       token: token.name,
-      model: LIVE_MODEL,
+      model: selected.model,
+      fallbackUsed: selected.fallbackUsed,
       expiresInSeconds: 1800,
     });
   } catch (error) {
-    if (error?.statusCode) return sendJson(response, error.statusCode, { error: error.message });
     console.error('Gemini token creation failed:', error);
-    return sendJson(response, 502, {
-      error: 'Could not create a Gemini Live token. Check the key, API access, model availability, and billing/quota.',
+    const status = Number(error?.statusCode) || (error?.name === 'ModelFallbackError' ? 503 : 502);
+    return sendJson(response, status, {
+      error: getGeminiErrorMessage(error, apiKey, 'Gemini Live token creation'),
     });
   }
 }
@@ -145,24 +161,32 @@ async function handleChat(request, response) {
     }
 
     const ai = new GoogleGenAI({ apiKey });
-    const result = await ai.models.generateContent({
-      model: CHAT_MODEL,
-      contents: message,
-      config: {
-        systemInstruction: 'You are Mini Alexa, a friendly and capable personal AI assistant. Be natural, helpful, accurate, and concise. Do not claim to have executed actions outside the browser.',
-        temperature: 0.7,
-        maxOutputTokens: 900,
-      },
+    const selected = await runWithModelFallback({
+      candidates: CHAT_MODELS,
+      service: 'Gemini chat',
+      invoke: (model) => ai.models.generateContent({
+        model,
+        contents: message,
+        config: {
+          systemInstruction: 'You are Mini Alexa, a friendly and capable personal AI assistant. Be natural, helpful, accurate, and concise. Do not claim to have executed actions outside the browser.',
+          temperature: 0.7,
+          maxOutputTokens: 900,
+        },
+      }),
     });
 
-    const text = result.text?.trim();
+    const text = selected.value.text?.trim();
     if (!text) throw new Error('Gemini returned an empty response.');
-    return sendJson(response, 200, { text, model: CHAT_MODEL });
+    return sendJson(response, 200, {
+      text,
+      model: selected.model,
+      fallbackUsed: selected.fallbackUsed,
+    });
   } catch (error) {
-    if (error?.statusCode) return sendJson(response, error.statusCode, { error: error.message });
     console.error('Gemini text response failed:', error);
-    return sendJson(response, 502, {
-      error: 'The AI request failed. Check your Gemini API key, model access, and quota.',
+    const status = Number(error?.statusCode) || (error?.name === 'ModelFallbackError' ? 503 : 502);
+    return sendJson(response, status, {
+      error: getGeminiErrorMessage(error, apiKey, 'Gemini text response'),
     });
   }
 }
