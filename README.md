@@ -12,7 +12,7 @@ A voice-first AI assistant with a unified Gemini function-calling engine, a perm
 - **Voice controls:** choose from 30 Gemini prebuilt voices or installed browser voices, select speech language, change speech speed, and enable/disable the avatar.
 - **Unified AI Action Engine:** typed Gemini Chat, Browser Core and Gemini Live share a validated action contract for safe website links, YouTube search/playback, media controls, reminders and browser actions. Chat function calls are validated on the server and revalidated in the browser before execution.
 - **Browser Companion:** an optional Chrome/Edge Manifest V3 extension can list/switch tabs, read visible page text, scroll, find text, and perform confirmed click or non-password field-fill actions on the one site you authorize.
-- **Productivity Hub:** an optional PostgreSQL-backed workspace provides tasks, notes, reminders, user-approved memory and saved workflow plans. A private bearer token is required; the UI stores it only in the current tab session.
+- **Productivity Hub:** an optional PostgreSQL-backed workspace provides tasks, notes, reminders, user-approved memory, saved workflow plans, Google Calendar event management and Gmail draft/send. A private bearer token is required; the UI stores it only in the current tab session. Google tokens are encrypted server-side.
 - **YouTube player:** searches embeddable videos through the server-side YouTube Data API, loads selected videos in an in-app privacy-enhanced player, and supports play, pause, resume, stop, next, mute, unmute, and volume commands. If the optional YouTube key is absent, Mini Alexa gives you a direct YouTube search link.
 - **Action reporting:** Mini Alexa reports whether an action was completed, prepared as a link, or blocked by missing configuration. It does not claim a desktop app was opened or a song was playing when that has not been verified.
 - **Website shortcuts:** direct commands for YouTube, YouTube Music, Google, Gmail, GitHub, ChatGPT, Spotify, Wikipedia, LinkedIn, and Instagram.
@@ -81,7 +81,9 @@ Add these server-side environment variables in **Render → your service → Env
 | `GEMINI_LIVE_FALLBACK_MODELS` | `gemini-3.1-flash-live-preview` |
 | `GEMINI_CHAT_FALLBACK_MODELS` | `gemini-3.6-flash,gemini-3.5-flash` |
 
-For private Productivity Hub storage, create a PostgreSQL database and add `DATABASE_URL`, plus a random `MINI_ALEXA_ACCESS_TOKEN` of at least 32 characters. Set `PG_SSL=true` when required by your database provider. Enter that token in the Workspace panel. The migration in `server/migrations/001_initial.sql` is applied automatically on the first authorized private API request. The private API is currently a single-owner bearer-token gate, not a multi-user account system.
+For private Productivity Hub storage, create a PostgreSQL database and add `DATABASE_URL`, plus a random `MINI_ALEXA_ACCESS_TOKEN` of at least 32 characters. Set `PG_SSL=true` when required by your database provider. Enter that token in the Workspace panel. Numbered SQL migrations are applied automatically on the first authorized private API request. The private API is currently a single-owner bearer-token gate, not a multi-user account system.
+
+For Google Calendar and Gmail, create a Google Cloud **OAuth 2.0 Web application** client, enable the Google Calendar API and Gmail API, and register this exact redirect URI: `https://YOUR-RENDER-DOMAIN/api/google/callback`. Configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` in Render. Also configure `OAUTH_TOKEN_ENCRYPTION_KEY` as a base64-encoded 32-byte key. Generate one with `openssl rand -base64 32`. The app requests OpenID/email profile, Calendar events, Gmail compose and Gmail send scopes. Users still have to consent on Google's OAuth screen. OAuth refresh tokens are encrypted with AES-256-GCM and stored in PostgreSQL. Verify your OAuth consent screen, test users and API enablement before connecting.
 
 For in-app YouTube search and playback, also add **`YOUTUBE_API_KEY`** in Render → your service → Environment. Create the key in Google Cloud, enable **YouTube Data API v3**, and keep the key server-side. This variable is optional; without it, YouTube commands return a direct YouTube search link instead of playable in-app results.
 
@@ -124,7 +126,7 @@ The server exposes `GET /health` for Render health checks and serves the fronten
 - Custom portraits and videos are stored locally in IndexedDB and are not uploaded to our backend. Clearing browser site data removes them.
 - Without private storage, local reminders are stored on the device and fire while the app page is open. With private storage connected, Mini Alexa's reminder tool saves records in PostgreSQL; automatic delivery after the browser closes still requires the push worker and VAPID setup, which are not part of this release.
 - Saved workflows can be created and previewed, but workflow preview does not execute steps. The autonomous workflow runner is not enabled yet.
-- Google Calendar and Gmail OAuth, a native Tauri desktop companion, and durable push-notification delivery are not yet included. The browser companion cannot launch local Windows applications.
+- A native Tauri desktop companion and durable push-notification delivery are not yet included. The browser companion cannot launch local Windows applications. Google Calendar and Gmail are implemented but require your Google OAuth credentials and user consent before use.
 - Uploaded video is an optional prerecorded animation. This version does not synthesize new lip movements from generated audio.
 
 ## Commands
@@ -162,6 +164,7 @@ server.mjs                Render/Node production server and API routes
 server/privateApi.mjs     Token-gated PostgreSQL productivity APIs
 server/database.mjs       PostgreSQL connection and migrations
 server/migrations/        PostgreSQL schema migrations
+server/googleWorkspace.mjs Google OAuth, Calendar and Gmail services
 shared/actionRegistry.mjs Shared model/server/browser action contract
 extension/chrome/         Optional Chrome/Edge browser companion
 render.yaml               Render Blueprint configuration
