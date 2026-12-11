@@ -199,21 +199,121 @@ export function ProductivityPanel({ onClose, onYouTubeSearch, onMediaControl, on
     let definition: { steps?: unknown[] };
     try {
       const parsed = JSON.parse(workflowSteps);
-      if (!Array.isArray(parsed)) throw new Error('Workflow steps must be a JSON array.');
-      definition = { steps: parsed.slice(0, 20) };
+      if (!Array.isArray(parsed) || parsed.length < 1 || parsed.length > 20) {
+        throw new Error('Add between 1 and 20 workflow steps.');
+      }
+      definition = { steps: parsed };
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Workflow JSON is invalid.'); return; }
     try {
       await privateApiRequest('workflows', { method: 'POST', body: { name: workflowName.trim(), description: workflowDescription.trim(), definition } });
       setWorkflowName(''); setWorkflowDescription(''); await loadData();
+      setNotice('Workflow saved. Preview it to validate every action and dependency before execution.');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save workflow.'); }
   }
 
   async function previewWorkflow(id: string) {
+    setError('');
     try {
-      await privateApiRequest(`workflows/${id}/preview`, { method: 'POST', body: {} });
-      setNotice('Workflow preview created. No steps were executed; execution requires an approval workflow that is not yet enabled.');
+      const result = await privateApiRequest<{ preview: { plan: WorkflowStep[] } }>('workflows/' + id + '/preview', { method: 'POST', body: {} });
+      setNotice('Workflow preview validated: ' + result.preview.plan.length + ' sequential step(s). No action was executed.');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not preview workflow.'); }
   }
+
+  async function loadWorkflowHistory(id: string) {
+    try {
+      const result = await privateApiRequest<{ executions: WorkflowExecution[] }>('workflows/' + id + '/executions');
+      setWorkflowHistory((current) => ({ ...current, [id]: result.executions || [] }));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load workflow history.'); }
+  }
+
+  async function updateWorkflowExecution(id: string, executionId: string, status: string, stepResults: WorkflowStepResult[]) {
+    await privateApiRequest('workflows/' + id + '/executions/' + executionId, {
+      method: 'PATCH',
+      body: { status, stepResults },
+    });
+  }
+
+  async function runWorkflow(workflow: SavedWorkflow) {
+    if (workflowRunningId) return;
+    if (!window.confirm('Run "' + workflow.name + '"? This runs up to 20 actions in sequence. Some actions require additional approvals. You can cancel between steps.')) return;
+
+    cancelWorkflowRef.current = false;
+    setWorkflowRunningId(workflow.id);
+    setError('');
+    setNotice('Starting "' + workflow.name + '"…');
+    const results: WorkflowStepResult[] = [];
+    let executionId = '';
+
+    try {
+      const started = await privateApiRequest<{ execution: { id: string }; plan: WorkflowStep[] }>(
+        'workflows/' + workflow.id + '/execute',
+        { method: 'POST', body: { confirmed: true } },
+      );
+      executionId = started.execution.id;
+      let stopAfterFailure = false;
+
+      for (const step of started.plan) {
+        if (cancelWorkflowRef.current) break;
+
+        const failedDependency = step.depends_on.find((dependency) =>
+          results.some((result) => result.id === dependency && result.status !== 'success'),
+        );
+        if (stopAfterFailure || failedDependency) {
+          results.push({
+            id: step.id, action: step.action, status: 'skipped', attempts: 0,
+            message: failedDependency ? 'Skipped because dependency "' + failedDependency + '" did not succeed.' : 'Skipped because an earlier step failed.',
+          });
+          setWorkflowResults((current) => ({ ...current, [workflow.id]: [...results] }));
+          await updateWorkflowExecution(workflow.id, executionId, 'running', results);
+          continue;
+        }
+
+        let outcome = { success: false, message: 'Step did not complete.' };
+        let attempts = 0;
+        for (let attempt = 0; attempt <= step.retries; attempt += 1) {
+          attempts = attempt + 1;
+          outcome = await executeClientAction(step.action, step.args, {
+            onYouTubeSearch,
+            onMediaControl,
+            onActionLink,
+          });
+          if (outcome.success) break;
+          if (attempt < step.retries) setNotice('Retrying read-only step "' + step.id + '"…');
+        }
+
+        const status: WorkflowStepResult['status'] = outcome.success ? 'success' : 'failed';
+        results.push({ id: step.id, action: step.action, status, attempts, message: outcome.message });
+        setWorkflowResults((current) => ({ ...current, [workflow.id]: [...results] }));
+        await updateWorkflowExecution(workflow.id, executionId, 'running', results);
+        if (!outcome.success && !step.continue_on_error) stopAfterFailure = true;
+      }
+
+      const finalStatus = cancelWorkflowRef.current
+        ? 'cancelled'
+        : results.some((result) => result.status === 'failed') ? 'failed' : 'completed';
+      await updateWorkflowExecution(workflow.id, executionId, finalStatus, results);
+      setNotice(
+        finalStatus === 'completed'
+          ? 'Workflow "' + workflow.name + '" completed. ' + results.filter((item) => item.status === 'success').length + ' step(s) succeeded.'
+          : finalStatus === 'cancelled'
+            ? 'Workflow "' + workflow.name + '" was cancelled between steps.'
+            : 'Workflow "' + workflow.name + '" finished with one or more failed steps.',
+      );
+      await loadWorkflowHistory(workflow.id);
+    } catch (cause) {
+      if (executionId) await updateWorkflowExecution(workflow.id, executionId, 'failed', results).catch(() => undefined);
+      setError(cause instanceof Error ? cause.message : 'Workflow execution failed.');
+    } finally {
+      cancelWorkflowRef.current = false;
+      setWorkflowRunningId(null);
+    }
+  }
+
+  function cancelWorkflow() {
+    cancelWorkflowRef.current = true;
+    setNotice('Cancellation requested. The current action will finish before the runner stops.');
+  }
+
 
   function base64UrlToBytes(value: string): Uint8Array {
     const padding = '='.repeat((4 - (value.length % 4)) % 4);
