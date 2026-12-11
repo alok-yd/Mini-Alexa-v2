@@ -27,7 +27,7 @@ function parseDuration(unit: string): number {
 function parseMediaControl(text: string): MediaControlAction | null {
   const value = text.toLowerCase().replace(/[.!?]+$/, '').trim();
   if (/^(?:pause|pause the|pause my)(?: music| song| video| youtube| playback)?$/.test(value)) return 'pause';
-  if (/^(?:resume|continue|unpause|play)(?: the| my)?(?: music| song| video| youtube| playback)?$/.test(value)) return 'resume';
+  if (/^(?:resume|continue|unpause)(?: the| my)?(?: music| song| video| youtube| playback)?$/.test(value) || /^play(?: the| my)?(?:back)?$/.test(value)) return 'resume';
   if (/^(?:stop|stop the|stop my)(?: music| song| video| youtube| playback)?$/.test(value)) return 'stop';
   if (/^(?:next|skip|next song|skip song|play next|play next song)$/.test(value)) return 'next';
   if (/^(?:volume up|turn (?:the )?volume up|increase volume|make it louder|louder)$/.test(value)) return 'volume_up';
