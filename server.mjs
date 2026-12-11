@@ -341,6 +341,9 @@ async function handleRequest(request, response) {
 }
 
 async function start() {
+  if (process.env.MINI_ALEXA_ACCESS_TOKEN && process.env.MINI_ALEXA_ACCESS_TOKEN.length < 32) {
+    throw new Error('MINI_ALEXA_ACCESS_TOKEN must contain at least 32 characters.');
+  }
   if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65_535) {
     throw new Error('PORT must be a valid TCP port number.');
   }
