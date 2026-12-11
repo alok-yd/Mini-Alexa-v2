@@ -19,6 +19,7 @@ export type MiniAlexaAction =
   | { name: 'create_calendar_event'; args: { summary: string; description: string; start: string; end: string }; requiresClient: true }
   | { name: 'create_gmail_draft'; args: { to: string; subject: string; body: string }; requiresClient: true }
   | { name: 'send_gmail_draft'; args: { draft_id: string }; requiresClient: true }
+  | { name: 'list_approved_memories'; args: Record<string, never>; requiresClient: true }
   | { name: 'save_approved_memory'; args: { key: string; value: string }; requiresClient: true }
   | { name: 'desktop_get_system_info'; args: Record<string, never>; requiresClient: true }
   | { name: 'desktop_open_app'; args: { app: 'notepad' | 'calculator' | 'chrome' | 'edge' | 'vscode' }; requiresClient: true }
