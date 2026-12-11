@@ -18,7 +18,7 @@ A full source rebuild of the browser-based Mini Alexa application. It preserves 
 
 - Node.js 22.12 or newer.
 - A Gemini API key from Google AI Studio.
-- A Netlify account for deployed server functions. Microphone and camera require localhost or HTTPS.
+- A Render or Netlify account for deployed server-side API routes. Microphone and camera require localhost or HTTPS.
 
 ## Run locally
 
@@ -29,9 +29,53 @@ cp .env.example .env
 npm run dev
 ```
 
-`npm run dev` launches Netlify Dev, which serves Vite and the serverless functions together. Do not put the Gemini key in a `VITE_` variable. Do not commit `.env`.
+`npm run dev` launches Netlify Dev, which serves Vite and the Netlify functions together. Do not put the Gemini key in a `VITE_` variable. Do not commit `.env`.
 
-If Netlify Dev is unavailable, run the frontend only with `npm run dev:vite`; AI requests will not work until the `/api/live-token` and `/api/chat` functions are available.
+If Netlify Dev is unavailable, run the frontend only with `npm run dev:vite`; AI requests will not work until the `/api/live-token` and `/api/chat` routes are available.
+
+To test the production Node server locally, run:
+
+```bash
+npm run build
+npm start
+```
+
+The production server uses `PORT` (default `10000`) and binds to `0.0.0.0`, just as it does on Render.
+
+## Deploy to Render
+
+This repository includes a Render Blueprint at `render.yaml` and a production Node server at `server.mjs`. Render runs the React build and starts the same-origin server that serves the frontend and both Gemini API routes.
+
+### Recommended: deploy with the Blueprint
+
+1. Open the [Render Dashboard](https://dashboard.render.com/) and choose **New → Blueprint**.
+2. Connect the GitHub repository `alok-yd/Mini-Alexa-v2` and select the `main` branch.
+3. Render reads `render.yaml` and configures a Node web service. During initial setup, enter your new `GEMINI_API_KEY` when prompted.
+4. Create the Blueprint and wait for the first deploy to finish.
+5. Open the generated HTTPS `onrender.com` URL and allow microphone/camera permissions.
+
+### Or configure a Web Service manually
+
+| Setting | Value |
+|---|---|
+| Repository | `alok-yd/Mini-Alexa-v2` |
+| Branch | `main` |
+| Runtime | Node |
+| Build command | `npm install && npm run build` |
+| Start command | `npm start` |
+| Health check path | `/health` |
+
+Add these server-side environment variables in **Render → your service → Environment**:
+
+| Key | Value |
+|---|---|
+| `GEMINI_API_KEY` | Your newly generated Gemini API key |
+| `GEMINI_LIVE_MODEL` | `gemini-3.8-live` |
+| `GEMINI_CHAT_MODEL` | `gemini-3.8-flash` |
+
+Never add the Gemini key as a `VITE_` variable. The browser receives only a single-use, short-lived Gemini Live token from `/api/live-token`; the permanent key stays in the server environment. After changing environment variables, redeploy/restart the service if Render does not do so automatically.
+
+The server exposes `GET /health` for Render health checks and serves the frontend plus `POST /api/live-token` and `POST /api/chat`. It reads Render's `PORT` environment variable and listens on `0.0.0.0`. See the [Render Web Services documentation](https://render.com/docs/web-services) and [Blueprint specification](https://render.com/docs/blueprint-spec).
 
 ## Deploy to Netlify
 
@@ -49,7 +93,7 @@ If Netlify Dev is unavailable, run the frontend only with `npm run dev:vite`; AI
 - The previous production bundle supplied for the rebuild contained a hard-coded Gemini API key. Treat it as compromised: revoke it in Google AI Studio / Google Cloud and create a replacement before deploying this version. The build uses the current `@google/genai` SDK 3.x line and Gemini 3.8 Live by default; confirm model access, region and quota in your Google project.
 - The new frontend never receives the permanent API key. `/api/live-token` uses it server-side to mint a single-use, short-lived Live API token. The microphone permission prompt is completed before the token is minted so the short new-session window is not consumed while waiting for permission.
 - Do not commit `.env`, API keys, tokens, user uploads, or `.netlify` state.
-- The functions are public demo endpoints. For a public multi-user deployment, add user authentication and server-side per-user/IP quotas or a rate-limiting layer before opening the service broadly. A public API endpoint with a server-side key can still incur usage costs.
+- The Gemini endpoints are public demo endpoints. Before sharing the service broadly, add user authentication and server-side per-user/IP quotas or a rate-limiting layer. A public API endpoint with a server-side key can still incur usage costs.
 
 ## Browser behavior and limitations
 
@@ -67,6 +111,7 @@ npm run dev        # Netlify Dev + Vite + local functions
 npm run dev:vite   # Frontend only
 npm run typecheck  # TypeScript checks
 npm run build      # Type-check and production build
+npm start          # Production Node server (run after npm run build)
 npm run preview    # Preview the production build
 ```
 
@@ -81,8 +126,10 @@ src/
   lib/reminders.ts        Local reminder scheduler
   styles.css              Responsive assistant and settings UI
 netlify/functions/
-  live-token.mts          Secure short-lived Gemini Live token endpoint
-  chat.mts                Secure text-chat endpoint
+  live-token.mts          Netlify Gemini Live token endpoint
+  chat.mts                Netlify Gemini text-chat endpoint
+server.mjs                Render/Node production server and API routes
+render.yaml               Render Blueprint configuration
 public/
   audio-processor.js      AudioWorklet microphone processor
 ```
@@ -91,7 +138,7 @@ public/
 
 - [ ] Revoke the key present in the old compiled bundle.
 - [ ] Create a new Gemini API key.
-- [ ] Add the new key to Netlify Functions environment variables.
+- [ ] Add the key to the selected backend's server-side environment variables (Render or Netlify).
 - [ ] Confirm the selected Live and chat models are enabled for the Google project.
 - [ ] Test microphone permission and an end-to-end voice turn.
 - [ ] Test camera permission and camera-off cleanup.

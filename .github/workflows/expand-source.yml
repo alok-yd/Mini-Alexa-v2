@@ -18,5 +18,30 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Validate Render server syntax
+        run: node --check server.mjs
       - name: Type-check and production build
         run: npm run build
+      - name: Smoke-test Render web server
+        shell: bash
+        run: |
+          PORT=10000 node server.mjs > /tmp/mini-alexa-render.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          READY=0
+          for attempt in {1..30}; do
+            if curl --silent --fail http://127.0.0.1:10000/health >/dev/null; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$READY" -ne 1 ]; then
+            cat /tmp/mini-alexa-render.log
+            exit 1
+          fi
+          curl --fail --silent http://127.0.0.1:10000/ >/dev/null
+          CHAT_STATUS=$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:10000/api/chat)
+          LIVE_STATUS=$(curl --silent --output /dev/null --write-out '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:10000/api/live-token)
+          test "$CHAT_STATUS" = "503"
+          test "$LIVE_STATUS" = "503"

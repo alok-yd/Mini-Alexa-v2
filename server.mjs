@@ -1,0 +1,288 @@
+import { createReadStream } from 'node:fs';
+import { access, stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { GoogleGenAI, Modality } from '@google/genai';
+
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
+const DIST = resolve(ROOT, 'dist');
+const PORT = Number.parseInt(process.env.PORT || '10000', 10);
+const LIVE_MODEL = process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live';
+const CHAT_MODEL = process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash';
+const MAX_BODY_BYTES = 16 * 1024;
+
+const MIME_TYPES = {
+  '.avif': 'image/avif',
+  '.css': 'text/css; charset=utf-8',
+  '.gif': 'image/gif',
+  '.html': 'text/html; charset=utf-8',
+  '.ico': 'image/x-icon',
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.mp4': 'video/mp4',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8',
+  '.webm': 'video/webm',
+  '.webmanifest': 'application/manifest+json',
+  '.webp': 'image/webp',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+};
+
+function setSecurityHeaders(response) {
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('X-Frame-Options', 'DENY');
+  response.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  response.setHeader('Permissions-Policy', 'camera=(self), microphone=(self)');
+}
+
+function sendJson(response, status, payload, extraHeaders = {}) {
+  response.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store, max-age=0',
+    ...extraHeaders,
+  });
+  response.end(JSON.stringify(payload));
+}
+
+async function readJsonBody(request) {
+  const declaredLength = Number(request.headers['content-length'] || 0);
+  if (declaredLength > MAX_BODY_BYTES) {
+    const error = new Error('Request body is too large.');
+    error.statusCode = 413;
+    throw error;
+  }
+
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      const error = new Error('Request body is too large.');
+      error.statusCode = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+
+  if (size === 0) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    const error = new Error('Request body must be valid JSON.');
+    error.statusCode = 400;
+    throw error;
+  }
+}
+
+async function handleLiveToken(request, response) {
+  if (request.method !== 'POST') {
+    return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: 'POST' });
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return sendJson(response, 503, { error: 'GEMINI_API_KEY is not configured in Render environment variables.' });
+  }
+
+  try {
+    await readJsonBody(request);
+    const ai = new GoogleGenAI({ apiKey });
+    const now = Date.now();
+    const token = await ai.authTokens.create({
+      config: {
+        uses: 1,
+        expireTime: new Date(now + 30 * 60_000).toISOString(),
+        newSessionExpireTime: new Date(now + 60_000).toISOString(),
+        liveConnectConstraints: {
+          model: LIVE_MODEL,
+          config: {
+            responseModalities: [Modality.AUDIO],
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+            sessionResumption: {},
+          },
+        },
+      },
+    });
+
+    if (!token.name) throw new Error('Gemini did not return an ephemeral session token.');
+    return sendJson(response, 200, {
+      token: token.name,
+      model: LIVE_MODEL,
+      expiresInSeconds: 1800,
+    });
+  } catch (error) {
+    if (error?.statusCode) return sendJson(response, error.statusCode, { error: error.message });
+    console.error('Gemini token creation failed:', error);
+    return sendJson(response, 502, {
+      error: 'Could not create a Gemini Live token. Check the key, API access, model availability, and billing/quota.',
+    });
+  }
+}
+
+async function handleChat(request, response) {
+  if (request.method !== 'POST') {
+    return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: 'POST' });
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return sendJson(response, 503, { error: 'GEMINI_API_KEY is not configured in Render environment variables.' });
+  }
+
+  try {
+    const body = await readJsonBody(request);
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    if (!message) return sendJson(response, 400, { error: 'Message is required.' });
+    if (message.length > 8_000) {
+      return sendJson(response, 413, { error: 'Message is too long. Please keep it under 8,000 characters.' });
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+    const result = await ai.models.generateContent({
+      model: CHAT_MODEL,
+      contents: message,
+      config: {
+        systemInstruction: 'You are Mini Alexa, a friendly and capable personal AI assistant. Be natural, helpful, accurate, and concise. Do not claim to have executed actions outside the browser.',
+        temperature: 0.7,
+        maxOutputTokens: 900,
+      },
+    });
+
+    const text = result.text?.trim();
+    if (!text) throw new Error('Gemini returned an empty response.');
+    return sendJson(response, 200, { text, model: CHAT_MODEL });
+  } catch (error) {
+    if (error?.statusCode) return sendJson(response, error.statusCode, { error: error.message });
+    console.error('Gemini text response failed:', error);
+    return sendJson(response, 502, {
+      error: 'The AI request failed. Check your Gemini API key, model access, and quota.',
+    });
+  }
+}
+
+async function serveStatic(request, response, pathname) {
+  let filePath = resolve(DIST, '.' + pathname);
+  if (filePath !== DIST && !filePath.startsWith(DIST + sep)) {
+    return sendJson(response, 403, { error: 'Forbidden.' });
+  }
+
+  let fileInfo;
+  try {
+    fileInfo = await stat(filePath);
+    if (fileInfo.isDirectory()) {
+      filePath = resolve(filePath, 'index.html');
+      fileInfo = await stat(filePath);
+    }
+    if (!fileInfo.isFile()) throw new Error('Not a file');
+  } catch {
+    if (pathname.startsWith('/api/') || extname(pathname)) {
+      return sendJson(response, 404, { error: 'Not found.' });
+    }
+    filePath = resolve(DIST, 'index.html');
+    try {
+      fileInfo = await stat(filePath);
+    } catch {
+      return sendJson(response, 503, { error: 'The frontend build is missing. Run npm run build.' });
+    }
+  }
+
+  const extension = extname(filePath).toLowerCase();
+  const immutableAsset = pathname.startsWith('/assets/');
+  response.writeHead(200, {
+    'Content-Type': MIME_TYPES[extension] || 'application/octet-stream',
+    'Content-Length': fileInfo.size,
+    'Cache-Control': immutableAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
+  });
+
+  if (request.method === 'HEAD') return response.end();
+  const stream = createReadStream(filePath);
+  stream.on('error', () => {
+    if (!response.headersSent) sendJson(response, 500, { error: 'Unable to read the requested file.' });
+    else response.destroy();
+  });
+  stream.pipe(response);
+}
+
+async function handleRequest(request, response) {
+  setSecurityHeaders(response);
+
+  let pathname;
+  try {
+    pathname = decodeURIComponent(new URL(request.url || '/', 'http://localhost').pathname);
+  } catch {
+    return sendJson(response, 400, { error: 'Invalid request URL.' });
+  }
+
+  if (pathname === '/health') {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: 'GET, HEAD' });
+    }
+    response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return response.end(JSON.stringify({ status: 'ok', geminiConfigured: Boolean(process.env.GEMINI_API_KEY) }));
+  }
+
+  if (pathname === '/api/live-token') return handleLiveToken(request, response);
+  if (pathname === '/api/chat') return handleChat(request, response);
+  if (pathname.startsWith('/api/')) return sendJson(response, 404, { error: 'API route not found.' });
+
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: 'GET, HEAD' });
+  }
+  return serveStatic(request, response, pathname);
+}
+
+async function start() {
+  if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65_535) {
+    throw new Error('PORT must be a valid TCP port number.');
+  }
+
+  try {
+    await access(resolve(DIST, 'index.html'));
+  } catch {
+    throw new Error('Production frontend not found. Run "npm run build" before starting the server.');
+  }
+
+  const server = createServer((request, response) => {
+    void handleRequest(request, response).catch((error) => {
+      console.error('Unhandled request error:', error);
+      if (!response.headersSent) sendJson(response, 500, { error: 'Internal server error.' });
+      else response.destroy();
+    });
+  });
+
+  server.requestTimeout = 120_000;
+  server.headersTimeout = 15_000;
+  server.keepAliveTimeout = 5_000;
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log('Mini Alexa v2 is listening on 0.0.0.0:' + PORT);
+  });
+
+  const shutdown = (signal) => {
+    console.log(signal + ' received; closing HTTP server.');
+    server.close((error) => {
+      if (error) {
+        console.error('HTTP server shutdown failed:', error);
+        process.exitCode = 1;
+      }
+    });
+    setTimeout(() => {
+      console.error('Forced shutdown after timeout.');
+      process.exit(1);
+    }, 10_000).unref();
+  };
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
+}
+
+start().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
