@@ -35,3 +35,11 @@ test('validates page automation requests and rejects sensitive selectors', () =>
   assert.equal(normalizeActionCall('browser_fill_field', { selector: 'input[type=password]', value: 'secret' }), null);
   assert.equal(normalizeActionCall('browser_click_text', { text: '' }), null);
 });
+
+test('validates desktop application and workspace allowlists', () => {
+  assert.deepEqual(normalizeActionCall('desktop_open_app', { app: 'vscode' })?.args, { app: 'vscode' });
+  assert.equal(normalizeActionCall('desktop_open_app', { app: 'powershell' }), null);
+  assert.deepEqual(normalizeActionCall('desktop_open_workspace_path', { path: 'Projects/FitAI' })?.args, { path: 'Projects/FitAI' });
+  assert.equal(normalizeActionCall('desktop_open_workspace_path', { path: '../secrets.txt' }), null);
+  assert.equal(normalizeActionCall('desktop_open_workspace_path', { path: 'C:\\Windows\\System32' }), null);
+});
