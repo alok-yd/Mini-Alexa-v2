@@ -1,5 +1,5 @@
-const MODEL_UNAVAILABLE_PATTERN = /\\b(?:not found|not available|does not exist|not supported|unsupported|not enabled|not allowlisted)\\b/i;
-const MODEL_REFERENCE_PATTERN = /\\bmodel\\b|models\\/[a-z0-9._-]+/i;
+const MODEL_UNAVAILABLE_PATTERN = /\b(?:not found|not available|does not exist|not supported|unsupported|not enabled|not allowlisted|permission denied for (?:the )?model|no access to (?:the )?model)\b/i;
+const MODEL_REFERENCE_PATTERN = /\bmodel\b|models\/[a-z0-9._-]+/i;
 
 export function getModelCandidates(primary, configuredFallbacks, defaultFallbacks = []) {
   const configured = typeof configuredFallbacks === 'string'
@@ -61,7 +61,7 @@ export function getGeminiErrorMessage(error, apiKey, service) {
 
   let detail = String(error?.message ?? '').trim();
   if (apiKey) detail = detail.split(apiKey).join('[redacted API key]');
-  detail = detail.replace(/([?&]key=)[^&\\s]+/gi, '$1[redacted]');
+  detail = detail.replace(/([?&]key=)[^&\s]+/gi, '$1[redacted]');
   if (detail.length > 260) detail = detail.slice(0, 257) + '...';
   return service + ' failed' + (status ? ' (Google API HTTP ' + status + ')' : '')
     + (detail ? ': ' + detail : '. Check the server logs and Gemini API access.');
