@@ -27,6 +27,11 @@ const YOUTUBE_SEARCH_WINDOW_MS = 60_000;
 function allowYouTubeSearch(request) {
   const key = request.socket.remoteAddress || 'unknown';
   const now = Date.now();
+  if (youtubeSearchWindows.size > 5_000) {
+    for (const [address, windowState] of youtubeSearchWindows) {
+      if (now - windowState.startedAt >= YOUTUBE_SEARCH_WINDOW_MS) youtubeSearchWindows.delete(address);
+    }
+  }
   const current = youtubeSearchWindows.get(key);
   if (!current || now - current.startedAt >= YOUTUBE_SEARCH_WINDOW_MS) {
     youtubeSearchWindows.set(key, { startedAt: now, count: 1 });
