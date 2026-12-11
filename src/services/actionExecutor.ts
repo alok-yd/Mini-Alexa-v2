@@ -138,6 +138,27 @@ export async function executeClientAction(
       }
       return result;
     }
+    case 'desktop_get_system_info':
+    case 'desktop_open_app':
+    case 'desktop_open_workspace_path': {
+      if (action.name === 'desktop_open_app') {
+        const app = action.args.app;
+        if (!window.confirm(`Allow Mini Alexa Desktop Companion to launch ${app} on this Windows computer?`)) {
+          return { success: false, message: `Launching ${app} was cancelled.` };
+        }
+      }
+      if (action.name === 'desktop_open_workspace_path') {
+        const workspacePath = action.args.path;
+        if (!window.confirm(`Allow Mini Alexa to open “${workspacePath}” inside your approved Windows workspace?`)) {
+          return { success: false, message: 'Opening the workspace item was cancelled.' };
+        }
+      }
+      const result = await requestExtension(action.name, action.args as Record<string, unknown>);
+      if (!result.success && result.message.includes('extension did not respond')) {
+        return { ...result, message: 'Desktop automation requires the Windows Tauri companion and paired Mini Alexa extension. Start the companion and pair it from the extension popup.' };
+      }
+      return result;
+    }
     default:
       return { success: false, message: 'This action is not available in the browser client.' };
   }
