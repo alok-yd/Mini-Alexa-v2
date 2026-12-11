@@ -8,6 +8,7 @@ import { getGeminiErrorMessage, getModelCandidates, runWithModelFallback } from 
 import { generateAssistantResponse } from './server/chat.mjs';
 import { handlePrivateApi } from './server/privateApi.mjs';
 import { closeDatabase } from './server/database.mjs';
+import { handleGoogleOAuthCallback } from './server/googleWorkspace.mjs';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const DIST = resolve(ROOT, 'dist');
@@ -328,6 +329,10 @@ async function handleRequest(request, response) {
     return response.end(JSON.stringify({ status: 'ok', geminiConfigured: Boolean(process.env.GEMINI_API_KEY), youtubeConfigured: Boolean(process.env.YOUTUBE_API_KEY), databaseConfigured: Boolean(process.env.DATABASE_URL), privateApiConfigured: Boolean(process.env.MINI_ALEXA_ACCESS_TOKEN) }));
   }
 
+  if (pathname === '/api/google/callback') {
+    if (request.method !== 'GET') return sendJson(response, 405, { error: 'Method not allowed.' }, { Allow: 'GET' });
+    return handleGoogleOAuthCallback(request, response);
+  }
   if (pathname === '/api/live-token') return handleLiveToken(request, response);
   if (pathname === '/api/chat') return handleChat(request, response);
   if (pathname === '/api/youtube/search') return handleYouTubeSearch(request, response, new URL(request.url || '/', 'http://localhost'));
