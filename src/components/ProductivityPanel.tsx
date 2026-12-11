@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import {
-  Brain, CalendarClock, Check, ChevronDown, ClipboardList, FileText,
+  Brain, CalendarClock, Check, ClipboardList, FileText,
   LockKeyhole, LogOut, Plus, RefreshCw, Trash2, Workflow, X,
 } from 'lucide-react';
 import {
@@ -99,7 +100,7 @@ export function ProductivityPanel({ onClose }: { onClose: () => void }) {
     setNotice('Private productivity token cleared from this browser session.');
   }
 
-  async function addTask(event: React.FormEvent) {
+  async function addTask(event: FormEvent) {
     event.preventDefault();
     if (!taskTitle.trim()) return;
     setLoading(true); setError('');
