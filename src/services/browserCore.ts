@@ -1,4 +1,5 @@
 import { routeNaturalLanguageCommand } from './commandRouter';
+import { executeClientAction } from './actionExecutor';
 import type { ActionOutcome, MediaControlAction } from '../types';
 
 export interface BrowserCoreCallbacks {
@@ -90,29 +91,15 @@ export class BrowserCoreService {
     const command = routeNaturalLanguageCommand(prompt);
     if (!command) return false;
 
-    let outcome: ActionOutcome;
-    switch (command.kind) {
-      case 'youtube.search':
-        outcome = await this.callbacks.onYouTubeSearch(command.query, command.autoplay);
-        if (outcome.url) this.callbacks.onActionLink(`YouTube results: ${command.query}`, outcome.url);
-        break;
-      case 'youtube.control':
-        outcome = this.callbacks.onMediaControl(command.action);
-        break;
-      case 'website.open':
-        this.callbacks.onActionLink(`Open ${command.label}`, command.url);
-        outcome = { success: true, message: `I prepared a link for ${command.label}. Use the Open link action to visit it.`, url: command.url };
-        break;
-      case 'reminder.create': {
-        const dueAt = Date.now() + command.delayMinutes * 60_000;
-        window.dispatchEvent(new CustomEvent('mini-alexa:create-reminder', {
-          detail: { task: command.task, dueAt },
-        }));
-        outcome = { success: true, message: `Reminder set for ${command.task} in ${command.delayMinutes} minutes.` };
-        break;
-      }
-    }
+    const routed = command.kind === 'youtube.search'
+      ? { name: 'search_youtube', args: { query: command.query, autoplay: command.autoplay } }
+      : command.kind === 'youtube.control'
+        ? { name: 'control_media', args: { action: command.action } }
+        : command.kind === 'website.open'
+          ? { name: 'open_url', args: { url: command.url } }
+          : { name: 'set_reminder', args: { task: command.task, delay_minutes: command.delayMinutes } };
 
+    const outcome = await executeClientAction(routed.name, routed.args, this.callbacks);
     this.callbacks.onCaption(outcome.message, 'assistant');
     this.speak(outcome.message);
     return true;
@@ -134,10 +121,23 @@ export class BrowserCoreService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: prompt }),
       });
-      const payload = await response.json() as { text?: string; error?: string };
+      const payload = await response.json() as {
+        text?: string;
+        error?: string;
+        actions?: Array<{ name?: string; args?: unknown }>;
+      };
       if (!response.ok || !payload.text) throw new Error(payload.error || 'The assistant did not return a response.');
-      this.callbacks.onCaption(payload.text, 'assistant');
-      this.speak(payload.text);
+
+      const actionMessages: string[] = [];
+      for (const action of (Array.isArray(payload.actions) ? payload.actions : []).slice(0, 4)) {
+        if (typeof action?.name !== 'string') continue;
+        const outcome = await executeClientAction(action.name, action.args, this.callbacks);
+        actionMessages.push(outcome.message);
+      }
+
+      const responseText = [payload.text, ...actionMessages].filter(Boolean).join(' ');
+      this.callbacks.onCaption(responseText, 'assistant');
+      this.speak(responseText);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to contact the assistant.';
       this.callbacks.onError(message);
