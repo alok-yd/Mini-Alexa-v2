@@ -49,3 +49,13 @@ jobs:
           test "$CHAT_STATUS" = "503"
           test "$LIVE_STATUS" = "503"
           test "$YOUTUBE_STATUS" = "503"
+
+  desktop-companion-check:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Check Windows desktop companion
+        run: cargo check --manifest-path desktop/windows-tauri/Cargo.toml
