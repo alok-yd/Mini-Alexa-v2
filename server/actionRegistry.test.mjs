@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeActionCall } from '../shared/actionRegistry.mjs';
+
+test('accepts only safe public HTTP(S) website URLs', () => {
+  assert.equal(normalizeActionCall('open_url', { url: 'https://github.com/alok-yd' })?.args.url, 'https://github.com/alok-yd');
+  assert.equal(normalizeActionCall('open_url', { url: 'javascript:alert(1)' }), null);
+  assert.equal(normalizeActionCall('open_url', { url: 'https://user:pass@example.com' }), null);
+  assert.equal(normalizeActionCall('open_url', { url: 'http://127.0.0.1:3000' }), null);
+});
+
+test('normalizes YouTube searches and rejects short queries', () => {
+  assert.deepEqual(normalizeActionCall('search_youtube', { query: '  deep   learning  ' })?.args, {
+    query: 'deep learning', autoplay: true,
+  });
+  assert.equal(normalizeActionCall('search_youtube', { query: 'x' }), null);
+});
+
+test('validates media commands against the allowlist', () => {
+  assert.deepEqual(normalizeActionCall('control_media', { action: 'pause' })?.args, { action: 'pause' });
+  assert.equal(normalizeActionCall('control_media', { action: 'delete_files' }), null);
+});
+
+test('validates reminder description and duration', () => {
+  assert.deepEqual(normalizeActionCall('set_reminder', { task: ' Revise DBMS ', delay_minutes: 60 })?.args, {
+    task: 'Revise DBMS', delay_minutes: 60,
+  });
+  assert.equal(normalizeActionCall('set_reminder', { task: 'Study', delay_minutes: 0 }), null);
+  assert.equal(normalizeActionCall('set_reminder', { task: 'Study', delay_minutes: 43201 }), null);
+});
