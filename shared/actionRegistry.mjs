@@ -359,7 +359,7 @@ export function normalizeActionCall(name, input) {
     const to = typeof input.to === 'string' ? input.to.trim().slice(0, 320) : '';
     const subject = typeof input.subject === 'string' ? input.subject.trim().slice(0, 240) : '';
     const body = typeof input.body === 'string' ? input.body.trim().slice(0, 10000) : '';
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to) || !subject || !body) return null;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) || !subject || !body) return null;
     return { name, args: { to, subject, body }, requiresClient: true };
   }
 
