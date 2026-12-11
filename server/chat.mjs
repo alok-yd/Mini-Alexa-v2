@@ -32,7 +32,7 @@ function getModelParts(response) {
  * One chat entry point for Render and Netlify. Model-generated actions are normalized
  * through the same registry used by the browser before being passed to the client.
  */
-export async function generateAssistantResponse({ message, apiKey }) {
+export async function generateAssistantResponse({ message, apiKey, disableTools = false }) {
   const ai = new GoogleGenAI({ apiKey });
   const selected = await runWithModelFallback({
     candidates: CHAT_MODELS,
@@ -44,8 +44,10 @@ export async function generateAssistantResponse({ message, apiKey }) {
         systemInstruction: SYSTEM_INSTRUCTION,
         temperature: 0.4,
         maxOutputTokens: 900,
-        tools: [{ functionDeclarations: ACTION_TOOL_DECLARATIONS }],
-        toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
+        ...(disableTools ? {} : {
+          tools: [{ functionDeclarations: ACTION_TOOL_DECLARATIONS }],
+          toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
+        }),
       },
     }),
   });
