@@ -2,16 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   Camera, CameraOff, Check, ChevronDown, CircleHelp, ExternalLink,
-  ClipboardList, Mic, MicOff, RotateCcw, Settings, ShieldCheck, Sparkles, X,
+  ClipboardList, LogOut, Mic, MicOff, RotateCcw, Settings, ShieldCheck, Sparkles, X,
 } from 'lucide-react';
 import { BrowserCoreService, getBrowserVoices } from './services/browserCore';
 import { GeminiLiveService } from './services/geminiLive';
 import { createReminder, dismissReminder, getPendingReminders, initReminderScheduler } from './lib/reminders';
-import { deleteMedia, getMedia, loadSettings, saveMedia, saveSettings } from './lib/storage';
+import { deleteMedia, getMedia, loadSettings, saveSettings } from './lib/storage';
 import { formatBytes } from './lib/format';
 import { YouTubePanel } from './components/YouTubePanel';
 import { ProductivityPanel } from './components/ProductivityPanel';
 import type { ActionOutcome, AssistantStatus, AvatarSettings, ChatMessage, MediaControlAction, ReminderItem, YouTubeVideo } from './types';
+import type { User } from 'firebase/auth';
+import { useFirebaseAuth } from './firebase/AuthContext';
+import { AuthScreen } from './firebase/AuthScreen';
+import { deleteCloudAvatar, ensureUserProfile, getCloudAvatar, getUserSettings, loadUserMessages, saveUserMessages, saveUserSettings, uploadAvatar } from './firebase/cloudData';
 
 const GEMINI_VOICES = [
   'Zephyr', 'Kore', 'Orus', 'Autonoe', 'Umbriel', 'Erinome', 'Laomedeia', 'Schedar', 'Achird', 'Sadachbia',
@@ -232,14 +236,14 @@ function SettingsPanel({
           <button className="restore-button" onClick={() => void restore()} disabled={busy !== null}><RotateCcw size={14} />{busy === 'restore' ? 'Restoring…' : 'RESTORE DEFAULT AVATAR'}</button>
           <button className="done-button" onClick={onClose}><Check size={15} /> Done</button>
         </div>
-        <div className="privacy-note"><ShieldCheck size={14} /> Your avatar files stay in this browser's local storage.</div>
+        <div className="privacy-note"><ShieldCheck size={14} /> Your avatar files are stored in your private Firebase Storage account.</div>
       </section>
     </div>
   );
 }
 
-export default function App() {
-  const [settings, setSettings] = useState<AvatarSettings>(() => loadSettings());
+function AssistantWorkspace({ user, onSignOut }: { user: User; onSignOut: () => Promise<void> }) {
+  const [settings, setSettings] = useState<AvatarSettings>(() => loadSettings(user.uid));
   const [status, setStatus] = useState<AssistantStatus>('ready');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
@@ -262,6 +266,7 @@ export default function App() {
   const [youtubeVolume, setYoutubeVolume] = useState(60);
   const [toast, setToast] = useState('');
   const [reminderToast, setReminderToast] = useState('');
+  const [profileReady, setProfileReady] = useState(false);
   const liveRef = useRef<GeminiLiveService | null>(null);
   const browserRef = useRef<BrowserCoreService | null>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
@@ -270,12 +275,88 @@ export default function App() {
   const portraitObjectUrlRef = useRef<string | null>(null);
   const videoObjectUrlRef = useRef<string | null>(null);
 
-  useEffect(() => { saveSettings(settings); }, [settings]);
+  useEffect(() => {
+    let active = true;
+    setProfileReady(false);
+
+    async function hydrateAccount() {
+      try {
+        await ensureUserProfile(user);
+        const cloudSettings = await getUserSettings(user.uid);
+        const localDefaults = loadSettings(user.uid);
+        const nextSettings = {
+          ...localDefaults,
+          ...(cloudSettings || {}),
+        } as AvatarSettings;
+        nextSettings.synthEngine = nextSettings.synthEngine === 'browser' ? 'browser' : 'gemini';
+        nextSettings.vocalSpeed = Math.min(2, Math.max(0.5, Number(nextSettings.vocalSpeed) || 1));
+
+        // Migrate avatar files from the previous browser-only IndexedDB store on first sign-in.
+        if (!cloudSettings) {
+          for (const kind of ['portrait', 'video'] as const) {
+            const currentId = kind === 'portrait' ? nextSettings.portraitId : nextSettings.videoId;
+            if (!currentId || currentId.startsWith('users/')) continue;
+            const localMedia = await getMedia(currentId);
+            if (!localMedia) continue;
+            const file = new File([localMedia.blob], localMedia.name, { type: localMedia.type });
+            const uploaded = await uploadAvatar(user.uid, kind, file);
+            if (kind === 'portrait') {
+              nextSettings.portraitId = uploaded.path;
+              nextSettings.portraitName = uploaded.name;
+            } else {
+              nextSettings.videoId = uploaded.path;
+              nextSettings.videoName = uploaded.name;
+            }
+            await deleteMedia(localMedia.id);
+          }
+          await saveUserSettings(user.uid, nextSettings);
+        }
+
+        const cloudMessages = await loadUserMessages(user.uid);
+        if (!active) return;
+        setSettings(nextSettings);
+        setMessages(cloudMessages);
+        setProfileReady(true);
+      } catch (cause) {
+        if (!active) return;
+        setProfileReady(true);
+        setToast(cause instanceof Error
+          ? 'Firebase cloud sync is unavailable: ' + cause.message
+          : 'Firebase cloud sync is unavailable. Local settings will remain available.');
+      }
+    }
+
+    void hydrateAccount();
+    return () => { active = false; };
+  }, [user.uid]);
+
+  useEffect(() => { saveSettings(settings, user.uid); }, [settings, user.uid]);
+
+  useEffect(() => {
+    if (!profileReady) return;
+    void saveUserSettings(user.uid, settings).catch((cause) => {
+      setToast(cause instanceof Error ? 'Firebase settings sync failed: ' + cause.message : 'Firebase settings sync failed.');
+    });
+  }, [profileReady, settings, user.uid]);
+
+  useEffect(() => {
+    if (!profileReady || messages.length === 0) return;
+    void saveUserMessages(user.uid, messages).catch((cause) => {
+      setToast(cause instanceof Error ? 'Firebase conversation sync failed: ' + cause.message : 'Firebase conversation sync failed.');
+    });
+  }, [messages, profileReady, user.uid]);
 
   useEffect(() => {
     let cancelled = false;
     const loadAssets = async () => {
-      const [portrait, video] = await Promise.all([getMedia(settings.portraitId), getMedia(settings.videoId)]);
+      const [portrait, video] = await Promise.all([
+        settings.portraitId?.startsWith('users/' + user.uid + '/avatars/')
+          ? getCloudAvatar(user.uid, settings.portraitId, 'portrait')
+          : getMedia(settings.portraitId),
+        settings.videoId?.startsWith('users/' + user.uid + '/avatars/')
+          ? getCloudAvatar(user.uid, settings.videoId, 'video')
+          : getMedia(settings.videoId),
+      ]);
       if (cancelled) return;
       if (portraitObjectUrlRef.current) URL.revokeObjectURL(portraitObjectUrlRef.current);
       if (videoObjectUrlRef.current) URL.revokeObjectURL(videoObjectUrlRef.current);
@@ -302,7 +383,7 @@ export default function App() {
       if (!cancelled) setToast(error instanceof Error ? error.message : 'Unable to load avatar media.');
     });
     return () => { cancelled = true; };
-  }, [settings.portraitId, settings.videoId]);
+  }, [settings.portraitId, settings.videoId, user.uid]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -572,18 +653,29 @@ export default function App() {
     liveRef.current?.updateSettings(next);
   };
 
+  const removeSavedAvatar = async (assetId: string | null) => {
+    if (!assetId) return;
+    if (assetId.startsWith('users/' + user.uid + '/avatars/')) {
+      await deleteCloudAvatar(user.uid, assetId);
+    } else {
+      await deleteMedia(assetId);
+    }
+  };
+
   const uploadPortrait = async (file: File) => {
-    const record = await saveMedia('portrait', file);
-    setSettings((current) => ({ ...current, portraitId: record.id, portraitName: record.name }));
+    const record = await uploadAvatar(user.uid, 'portrait', file);
+    await removeSavedAvatar(settings.portraitId);
+    setSettings((current) => ({ ...current, portraitId: record.path, portraitName: record.name }));
   };
 
   const uploadVideo = async (file: File) => {
-    const record = await saveMedia('video', file);
-    setSettings((current) => ({ ...current, videoId: record.id, videoName: record.name }));
+    const record = await uploadAvatar(user.uid, 'video', file);
+    await removeSavedAvatar(settings.videoId);
+    setSettings((current) => ({ ...current, videoId: record.path, videoName: record.name }));
   };
 
   const clearPortrait = async () => {
-    await deleteMedia(settings.portraitId);
+    await removeSavedAvatar(settings.portraitId);
     if (portraitObjectUrlRef.current) URL.revokeObjectURL(portraitObjectUrlRef.current);
     portraitObjectUrlRef.current = null;
     setPortraitUrl(null); setPortraitFile(null);
@@ -591,7 +683,7 @@ export default function App() {
   };
 
   const clearVideo = async () => {
-    await deleteMedia(settings.videoId);
+    await removeSavedAvatar(settings.videoId);
     if (videoObjectUrlRef.current) URL.revokeObjectURL(videoObjectUrlRef.current);
     videoObjectUrlRef.current = null;
     setVideoUrl(null); setVideoFile(null);
@@ -599,7 +691,7 @@ export default function App() {
   };
 
   const restoreAvatar = async () => {
-    await Promise.all([deleteMedia(settings.portraitId), deleteMedia(settings.videoId)]);
+    await Promise.all([removeSavedAvatar(settings.portraitId), removeSavedAvatar(settings.videoId)]);
     if (portraitObjectUrlRef.current) URL.revokeObjectURL(portraitObjectUrlRef.current);
     if (videoObjectUrlRef.current) URL.revokeObjectURL(videoObjectUrlRef.current);
     portraitObjectUrlRef.current = null; videoObjectUrlRef.current = null;
@@ -624,7 +716,7 @@ export default function App() {
       <div className="ambient-glow glow-left" /><div className="ambient-glow glow-right" />
       <header className="topbar">
         <div className="brand-lockup"><div className="brand-mark"><Mic size={17} /></div><div><div className="brand-name">MINI ALEXA</div><div className="brand-subtitle">GEMINI POWERED ASSISTANT</div></div></div>
-        <div className="topbar-actions"><div className="secure-chip"><ShieldCheck size={13} /> PRIVATE SESSION</div><button className="settings-trigger" onClick={() => setProductivityOpen(true)}><ClipboardList size={16} /><span>Workspace</span></button><button className="settings-trigger" onClick={() => setSettingsOpen(true)}><Settings size={17} /><span>Settings</span></button></div>
+        <div className="topbar-actions"><div className="secure-chip"><ShieldCheck size={13} /> FIREBASE SECURE</div><span className="account-email" title={user.email || user.displayName || "Signed in"}>{user.displayName || user.email}</span><button className="settings-trigger" onClick={() => void onSignOut()} title="Sign out" aria-label="Sign out"><LogOut size={15} /><span>Sign out</span></button><button className="settings-trigger" onClick={() => setProductivityOpen(true)}><ClipboardList size={16} /><span>Workspace</span></button><button className="settings-trigger" onClick={() => setSettingsOpen(true)}><Settings size={17} /><span>Settings</span></button></div>
       </header>
 
       <section className="main-workspace">
@@ -700,4 +792,16 @@ export default function App() {
       /> : null}
     </main>
   );
+}
+
+
+function AuthLoading() {
+  return <main className="auth-loading">Connecting to your secure account…</main>;
+}
+
+export default function App() {
+  const { user, loading, signOut } = useFirebaseAuth();
+  if (loading) return <AuthLoading />;
+  if (!user) return <AuthScreen />;
+  return <AssistantWorkspace user={user} onSignOut={signOut} />;
 }

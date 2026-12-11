@@ -1,0 +1,29 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    match /users/{uid}/avatars/{fileName} {
+      allow read: if isOwner(uid);
+      allow delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource != null
+        && (
+          (
+            fileName.matches('^portrait-.*')
+            && request.resource.size < 8 * 1024 * 1024
+            && request.resource.contentType.matches('image/(jpeg|png|webp)')
+          )
+          ||
+          (
+            fileName.matches('^video-.*')
+            && request.resource.size < 40 * 1024 * 1024
+            && request.resource.contentType.matches('video/(mp4|webm|ogg)')
+          )
+        );
+    }
+  }
+}

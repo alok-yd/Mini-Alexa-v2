@@ -18,7 +18,7 @@ A voice-first AI assistant with a unified Gemini function-calling engine, a perm
 - **Action reporting:** Mini Alexa reports whether an action was completed, prepared as a link, or blocked by missing configuration. It does not claim a desktop app was opened or a song was playing when that has not been verified.
 - **Website shortcuts:** direct commands for YouTube, YouTube Music, Google, Gmail, GitHub, ChatGPT, Spotify, Wikipedia, LinkedIn, and Instagram.
 - **Assistant tools:** browser and desktop actions are allowlisted, validated and revalidated by the client. Page click/fill, calendar event creation, memory saving, Gmail send, and local desktop launches/opening use explicit confirmation. Tool results use success/error states and the assistant does not infer that unsupported work was completed.
-- **Persistence:** settings and avatar media use browser storage. When private storage is configured, tasks, notes, reminders, memories and workflow definitions are stored in PostgreSQL.
+- **Persistence:** Firebase Firestore stores per-account profiles, assistant settings and recent conversation history; Firebase Storage stores private avatar files. Workspace tasks, notes, reminders, memories and workflow definitions remain in PostgreSQL.
 - **Responsive dark UI:** designed around the reference screenshots.
 
 ## Requirements
@@ -115,6 +115,34 @@ The server exposes `GET /health` for Render health checks and serves the fronten
    - `YOUTUBE_API_KEY` — optional; enable YouTube Data API v3 in Google Cloud and add the key server-side to enable in-app search/playback
 4. Trigger a new deploy after adding or changing environment variables.
 5. Open the HTTPS site and allow microphone/camera permissions when prompted.
+
+## Firebase account, database and file storage
+
+Mini Alexa now uses the supplied Firebase project `ai-assistant-d799e` for account sign-in and per-user cloud data.
+
+- **Firebase Authentication:** email/password registration and sign-in, Google sign-in, password reset and account sign-out.
+- **Cloud Firestore:** user profile, assistant settings and the latest conversation messages are stored under `users/{uid}`. Every user document path is scoped to the authenticated Firebase UID.
+- **Cloud Storage:** avatar portraits and lip-sync videos are uploaded under `users/{uid}/avatars/`. The app downloads these files using the authenticated Firebase SDK; it does not make a public bucket or store avatar blobs in Firestore.
+- **Migration:** on first sign-in, existing local avatar files are uploaded to that user's Firebase Storage folder and the assistant settings are copied to Firestore.
+- **Security:** `firestore.rules` and `storage.rules` restrict profile, message, settings and avatar access to the signed-in owner. Deploy these rules before enabling production sign-in.
+
+### Enable Firebase services
+
+1. Open the [Firebase Console](https://console.firebase.google.com/project/ai-assistant-d799e/overview) and select project `ai-assistant-d799e`.
+2. In **Authentication → Sign-in method**, enable **Email/Password** and **Google**.
+3. In **Firestore Database**, create the database in the production mode / locked configuration. The app's rules are in `firestore.rules`.
+4. In **Storage**, initialize the default bucket shown in the Firebase project settings. The app's rules are in `storage.rules`.
+5. Add your deployed site domains under **Authentication → Settings → Authorized domains**. Include localhost for local development.
+6. Install dependencies and deploy the rules from the repository root:
+   ```bash
+   npm install
+   npx firebase-tools deploy --only firestore:rules,storage
+   ```
+   The repository's `.firebaserc` selects `ai-assistant-d799e`. Sign in to the Firebase CLI first with `npx firebase-tools login`.
+
+The Firebase web configuration in `src/firebase/firebase.ts` contains public client identifiers and may be overridden with the `VITE_FIREBASE_*` variables in `.env`. A Firebase web API key is not an authorization boundary: Firestore and Storage security rules enforce access. Do not put service-account credentials or Admin SDK private keys in the browser or GitHub.
+
+**Existing backend note:** PostgreSQL remains the persistence layer for the current Workspace tasks/notes/reminders/workflows and Google OAuth tokens; those server-side features have not been migrated to Firestore. Firebase currently owns account identity, profile/settings, conversation history and avatar media.
 
 ## Security notes
 
