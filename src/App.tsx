@@ -243,7 +243,7 @@ function SettingsPanel({
 }
 
 function AssistantWorkspace({ user, onSignOut }: { user: User; onSignOut: () => Promise<void> }) {
-  const [settings, setSettings] = useState<AvatarSettings>(() => loadSettings());
+  const [settings, setSettings] = useState<AvatarSettings>(() => loadSettings(user.uid));
   const [status, setStatus] = useState<AssistantStatus>('ready');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
@@ -283,7 +283,7 @@ function AssistantWorkspace({ user, onSignOut }: { user: User; onSignOut: () => 
       try {
         await ensureUserProfile(user);
         const cloudSettings = await getUserSettings(user.uid);
-        const localDefaults = loadSettings();
+        const localDefaults = loadSettings(user.uid);
         const nextSettings = {
           ...localDefaults,
           ...(cloudSettings || {}),
@@ -330,7 +330,7 @@ function AssistantWorkspace({ user, onSignOut }: { user: User; onSignOut: () => 
     return () => { active = false; };
   }, [user.uid]);
 
-  useEffect(() => { saveSettings(settings); }, [settings]);
+  useEffect(() => { saveSettings(settings, user.uid); }, [settings, user.uid]);
 
   useEffect(() => {
     if (!profileReady) return;
