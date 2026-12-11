@@ -588,18 +588,47 @@ export function ProductivityPanel({ onClose, onYouTubeSearch, onMediaControl, on
 
             {tab === 'workflows' ? (
               <div className="productivity-content">
-                <div className="productivity-info">Workflows can currently be saved and previewed. Preview does not run steps; an approved workflow runner is not yet enabled.</div>
+                <div className="productivity-info">Workflows run sequentially after your approval. Dependencies are checked, retries are restricted to read-only actions, and sensitive actions still require their own confirmation. Cancellation takes effect between steps.</div>
                 <form className="productivity-form-stack" onSubmit={(event) => void addWorkflow(event)}>
                   <input value={workflowName} onChange={(event) => setWorkflowName(event.target.value)} placeholder="Workflow name" maxLength={160} required />
                   <input value={workflowDescription} onChange={(event) => setWorkflowDescription(event.target.value)} placeholder="Describe the workflow" maxLength={2000} />
                   <label className="productivity-field-label">Step plan (JSON array)</label>
-                  <textarea className="productivity-code" value={workflowSteps} onChange={(event) => setWorkflowSteps(event.target.value)} rows={5} />
-                  <button className="productivity-primary" type="submit"><Plus size={15} /> Save workflow</button>
+                  <textarea className="productivity-code" value={workflowSteps} onChange={(event) => setWorkflowSteps(event.target.value)} rows={7} />
+                  <small className="productivity-hint">Each step needs id, action and args. Optional fields: depends_on, retries (read-only only), continue_on_error.</small>
+                  <button className="productivity-primary" type="submit" disabled={Boolean(workflowRunningId)}><Plus size={15} /> Save workflow</button>
                 </form>
-                <div className="productivity-record-list">
-                  {workflows.map((workflow) => <article className="productivity-note" key={workflow.id}><div><strong>{workflow.name}</strong><small>{workflow.description || 'No description'} · {workflow.definition?.steps?.length || 0} steps</small></div><button className="productivity-secondary" onClick={() => void previewWorkflow(workflow.id)}>Preview</button></article>)}
-                  {!workflows.length ? <div className="productivity-empty">Save a reusable workflow plan above.</div> : null}
-                </div>
+                {workflowRunningId ? <div className="productivity-running-bar"><span>Workflow is running. Cancellation is available between steps.</span><button onClick={cancelWorkflow}>Cancel workflow</button></div> : null}
+                {workflows.map((workflow) => (
+                  <section className="productivity-workflow-card" key={workflow.id}>
+                    <div className="productivity-workflow-heading">
+                      <div><strong>{workflow.name}</strong><small>{workflow.description || 'No description'} · {workflow.definition?.steps?.length || 0} step(s)</small></div>
+                      <div className="productivity-workflow-actions">
+                        <button className="productivity-secondary" disabled={Boolean(workflowRunningId)} onClick={() => void previewWorkflow(workflow.id)}>Preview</button>
+                        <button className="productivity-primary" disabled={Boolean(workflowRunningId)} onClick={() => void runWorkflow(workflow)}>Run</button>
+                        <button className="productivity-secondary" onClick={() => void loadWorkflowHistory(workflow.id)}>History</button>
+                      </div>
+                    </div>
+                    {workflowResults[workflow.id]?.length ? (
+                      <div className="productivity-workflow-results">
+                        {workflowResults[workflow.id].map((step) => (
+                          <div className="productivity-workflow-result" key={step.id}>
+                            <span className={'workflow-step-status status-' + step.status}>{step.status}</span>
+                            <div><strong>{step.id} · {step.action}</strong><small>{step.message} {step.attempts ? ' · ' + step.attempts + ' attempt(s)' : ''}</small></div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                    {workflowHistory[workflow.id]?.length ? (
+                      <div className="productivity-workflow-history">
+                        <strong>Recent executions</strong>
+                        {workflowHistory[workflow.id].slice(0, 5).map((run) => (
+                          <small key={run.id}>{run.status} · {formatDate(run.started_at)} · {(run.step_results || []).length} recorded step(s)</small>
+                        ))}
+                      </div>
+                    ) : null}
+                  </section>
+                ))}
+                {!workflows.length ? <div className="productivity-empty">Save a reusable workflow plan above.</div> : null}
               </div>
             ) : null}
           </>
