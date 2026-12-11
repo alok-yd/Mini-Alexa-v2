@@ -43,3 +43,32 @@ test('validates desktop application and workspace allowlists', () => {
   assert.equal(normalizeActionCall('desktop_open_workspace_path', { path: '../secrets.txt' }), null);
   assert.equal(normalizeActionCall('desktop_open_workspace_path', { path: 'C:\\Windows\\System32' }), null);
 });
+
+test('validates tasks, notes and saved-memory inputs', () => {
+  assert.deepEqual(normalizeActionCall('create_task', { title: 'Revise OS', priority: 'high' })?.args, {
+    title: 'Revise OS', description: '', priority: 'high',
+  });
+  assert.equal(normalizeActionCall('create_task', { title: 'Task', priority: 'urgent' }), null);
+  assert.deepEqual(normalizeActionCall('create_note', { title: 'Idea', content: 'Build an agent' })?.args, {
+    title: 'Idea', content: 'Build an agent',
+  });
+  assert.deepEqual(normalizeActionCall('save_approved_memory', { key: 'goal', value: 'Study daily' })?.args, {
+    key: 'goal', value: 'Study daily',
+  });
+});
+
+test('validates calendar date ranges and Gmail draft payloads', () => {
+  assert.equal(normalizeActionCall('create_calendar_event', {
+    summary: 'Study block', start: '2026-12-11T09:00:00+05:30', end: '2026-12-11T10:00:00+05:30',
+  })?.name, 'create_calendar_event');
+  assert.equal(normalizeActionCall('create_calendar_event', {
+    summary: 'Invalid', start: '2026-12-11T10:00:00Z', end: '2026-12-11T09:00:00Z',
+  }), null);
+  assert.equal(normalizeActionCall('create_gmail_draft', {
+    to: 'alok@example.com', subject: 'Update', body: 'Hello',
+  })?.name, 'create_gmail_draft');
+  assert.equal(normalizeActionCall('create_gmail_draft', {
+    to: 'not-an-email', subject: 'Update', body: 'Hello',
+  }), null);
+  assert.equal(normalizeActionCall('send_gmail_draft', { draft_id: 'draft-123' })?.name, 'send_gmail_draft');
+});
