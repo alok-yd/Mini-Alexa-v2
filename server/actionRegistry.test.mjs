@@ -28,3 +28,10 @@ test('validates reminder description and duration', () => {
   assert.equal(normalizeActionCall('set_reminder', { task: 'Study', delay_minutes: 0 }), null);
   assert.equal(normalizeActionCall('set_reminder', { task: 'Study', delay_minutes: 43201 }), null);
 });
+
+test('validates page automation requests and rejects sensitive selectors', () => {
+  assert.deepEqual(normalizeActionCall('browser_switch_tab', { direction: 'previous' })?.args, { direction: 'previous' });
+  assert.deepEqual(normalizeActionCall('browser_find_text', { query: 'important topic' })?.args, { query: 'important topic' });
+  assert.equal(normalizeActionCall('browser_fill_field', { selector: 'input[type=password]', value: 'secret' }), null);
+  assert.equal(normalizeActionCall('browser_click_text', { text: '' }), null);
+});
