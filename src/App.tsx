@@ -553,6 +553,8 @@ export default function App() {
               onError: setToast,
               onVolumeChange: setInputLevel,
               onActionLink: (label, url) => addMessage('system', label, url),
+              onYouTubeSearch: searchYouTube,
+              onMediaControl: controlYouTube,
             }, voiceName: settings.voiceName, speed: settings.vocalSpeed, language: settings.language,
           });
           browserRef.current = service;
