@@ -101,6 +101,7 @@ The server exposes `GET /health` for Render health checks and serves the fronten
    - `GEMINI_API_KEY` — your newly generated key (server-side only)
    - `GEMINI_LIVE_MODEL` — optional; defaults to `gemini-3.8-live`
    - `GEMINI_CHAT_MODEL` — optional; defaults to `gemini-3.8-flash`
+   - `YOUTUBE_API_KEY` — optional; enable YouTube Data API v3 in Google Cloud and add the key server-side to enable in-app search/playback
 4. Trigger a new deploy after adding or changing environment variables.
 5. Open the HTTPS site and allow microphone/camera permissions when prompted.
 
@@ -138,12 +139,15 @@ src/
   App.tsx                 Main interface, settings, camera, reminders
   services/geminiLive.ts  Gemini Live audio/video and assistant tools
   services/browserCore.ts Browser SpeechRecognition + SpeechSynthesis
+  services/commandRouter.ts Natural-language action routing
+  components/YouTubePanel.tsx YouTube search results and embedded player
   lib/storage.ts          Local settings, IndexedDB avatar media, reminders
   lib/reminders.ts        Local reminder scheduler
   styles.css              Responsive assistant and settings UI
 netlify/functions/
   live-token.mts          Netlify Gemini Live token endpoint
   chat.mts                Netlify Gemini text-chat endpoint
+  youtube-search.mts      Netlify YouTube Data API search endpoint
 server.mjs                Render/Node production server and API routes
 render.yaml               Render Blueprint configuration
 public/
