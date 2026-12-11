@@ -9,6 +9,7 @@ import { generateAssistantResponse } from './server/chat.mjs';
 import { handlePrivateApi } from './server/privateApi.mjs';
 import { closeDatabase } from './server/database.mjs';
 import { handleGoogleOAuthCallback } from './server/googleWorkspace.mjs';
+import { startReminderWorker, stopReminderWorker } from './server/notificationWorker.mjs';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const DIST = resolve(ROOT, 'dist');
@@ -373,10 +374,12 @@ async function start() {
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log('Mini Alexa v4.0 is listening on 0.0.0.0:' + PORT);
+    startReminderWorker();
   });
 
   const shutdown = (signal) => {
     console.log(signal + ' received; closing HTTP server.');
+    stopReminderWorker();
     server.close((error) => {
       if (error) {
         console.error('HTTP server shutdown failed:', error);
