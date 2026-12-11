@@ -17,7 +17,7 @@ A voice-first AI assistant with a unified Gemini function-calling engine, a perm
 - **YouTube player:** searches embeddable videos through the server-side YouTube Data API, loads selected videos in an in-app privacy-enhanced player, and supports play, pause, resume, stop, next, mute, unmute, and volume commands. If the optional YouTube key is absent, Mini Alexa gives you a direct YouTube search link.
 - **Action reporting:** Mini Alexa reports whether an action was completed, prepared as a link, or blocked by missing configuration. It does not claim a desktop app was opened or a song was playing when that has not been verified.
 - **Website shortcuts:** direct commands for YouTube, YouTube Music, Google, Gmail, GitHub, ChatGPT, Spotify, Wikipedia, LinkedIn, and Instagram.
-- **Assistant tools:** safe HTTP/HTTPS links and local reminders. Tool results are returned with explicit success/error states and URL navigation is user-confirmed.
+- **Assistant tools:** browser and desktop actions are allowlisted, validated and revalidated by the client. Page click/fill, calendar event creation, memory saving, Gmail send, and local desktop launches/opening use explicit confirmation. Tool results use success/error states and the assistant does not infer that unsupported work was completed.
 - **Persistence:** settings and avatar media use browser storage. When private storage is configured, tasks, notes, reminders, memories and workflow definitions are stored in PostgreSQL.
 - **Responsive dark UI:** designed around the reference screenshots.
 
@@ -25,7 +25,7 @@ A voice-first AI assistant with a unified Gemini function-calling engine, a perm
 
 - Node.js 22.12 or newer.
 - A Gemini API key from Google AI Studio. An optional YouTube Data API v3 key enables in-app video search and playback.
-- A Render or Netlify account for deployed server-side API routes. Microphone and camera require localhost or HTTPS.
+- A Render or Netlify account for deployed Gemini routes. **Render is required** for PostgreSQL productivity storage, Google OAuth and the background push worker in this version. Microphone and camera require localhost or HTTPS.
 
 ## Run locally
 
@@ -48,6 +48,8 @@ npm start
 ```
 
 The production server uses `PORT` (default `10000`) and binds to `0.0.0.0`, just as it does on Render.
+
+The Netlify functions support Gemini Live token minting, Gemini typed chat and YouTube search. The PostgreSQL private API, Google OAuth callback and reminder push worker are implemented in the Render Node server only; deploy to Render to use those features.
 
 ## Deploy to Render
 
@@ -127,8 +129,8 @@ The server exposes `GET /health` for Render health checks and serves the fronten
 - Browser Core relies on the Web Speech APIs. Speech recognition is best supported in Chromium-based browsers; other browsers may require Gemini Neural or typed input. Browser Core uses a deterministic action router for common commands and sends unrecognized prompts to Gemini chat.
 - Camera input is sent only when the camera is enabled and Gemini Neural is connected. Turn the camera off to stop capture.
 - Custom portraits and videos are stored locally in IndexedDB and are not uploaded to our backend. Clearing browser site data removes them.
-- Without private storage, local reminders are stored on the device and fire while the app page is open. With private storage connected, Mini Alexa's reminder tool saves records in PostgreSQL; automatic delivery after the browser closes still requires the push worker and VAPID setup, which are not part of this release.
-- Saved workflows can be created and previewed, but workflow preview does not execute steps. The autonomous workflow runner is not enabled yet.
+- Without private storage, local reminders are stored on the device and fire while the app page is open. With private storage connected, assistant-created reminders are stored in PostgreSQL. Background browser push requires VAPID keys, a browser subscription, notification permission and an always-on Render process.
+- Workflow definitions can be saved and previewed; preview is non-executing. Dependency-aware autonomous execution, retry/cancel controls and workflow history UI are not enabled in this release.
 - Autonomous workflow execution, Windows volume/dark-mode control, screenshot capture and arbitrary file/process access are not included. The Tauri companion is a starter Windows build that must be compiled and paired locally. Google Calendar/Gmail require your OAuth credentials and consent; push notifications require VAPID keys and an always-on Render process for dependable timing.
 - Uploaded video is an optional prerecorded animation. This version does not synthesize new lip movements from generated audio.
 
