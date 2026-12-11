@@ -18,7 +18,7 @@ A voice-first AI assistant with a unified Gemini function-calling engine, a perm
 - **Action reporting:** Mini Alexa reports whether an action was completed, prepared as a link, or blocked by missing configuration. It does not claim a desktop app was opened or a song was playing when that has not been verified.
 - **Website shortcuts:** direct commands for YouTube, YouTube Music, Google, Gmail, GitHub, ChatGPT, Spotify, Wikipedia, LinkedIn, and Instagram.
 - **Assistant tools:** browser and desktop actions are allowlisted, validated and revalidated by the client. Page click/fill, calendar event creation, memory saving, Gmail send, and local desktop launches/opening use explicit confirmation. Tool results use success/error states and the assistant does not infer that unsupported work was completed.
-- **Persistence:** settings and avatar media use browser storage. When private storage is configured, tasks, notes, reminders, memories and workflow definitions are stored in PostgreSQL.
+- **Persistence:** Firebase Firestore stores per-account profiles, assistant settings and recent conversation history; Firebase Storage stores private avatar files. Workspace tasks, notes, reminders, memories and workflow definitions remain in PostgreSQL.
 - **Responsive dark UI:** designed around the reference screenshots.
 
 ## Requirements
