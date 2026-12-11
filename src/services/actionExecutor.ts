@@ -109,6 +109,115 @@ export async function executeClientAction(
         message: `Created a local browser reminder for “${action.args.task}”. Connect the Productivity Hub to save reminders persistently across devices.`,
       };
     }
+    case 'list_tasks': {
+      try {
+        const result = await privateApiRequest<{ tasks: Array<{ title: string; status: string; due_at?: string | null; priority?: string }> }>('tasks');
+        const tasks = (result.tasks || []).slice(0, 15);
+        const summary = tasks.length
+          ? tasks.map((task, index) => `${index + 1}. ${task.title} — ${task.status}${task.due_at ? ` (due ${new Date(task.due_at).toLocaleString()})` : ''}`).join('; ')
+          : 'You have no saved tasks.';
+        return { success: true, message: summary };
+      } catch (error) {
+        return { success: false, message: error instanceof Error ? error.message : 'Could not load tasks.' };
+      }
+    }
+    case 'create_task': {
+      try {
+        await privateApiRequest('tasks', {
+          method: 'POST',
+          body: {
+            title: action.args.title,
+            description: action.args.description,
+            priority: action.args.priority,
+            dueAt: action.args.due_at || null,
+          },
+        });
+        return { success: true, message: `Created task “${action.args.title}” in your private Productivity Hub.` };
+      } catch (error) {
+        return { success: false, message: error instanceof Error ? error.message : 'Could not create task.' };
+      }
+    }
+    case 'create_note': {
+      try {
+        await privateApiRequest('notes', {
+          method: 'POST',
+          body: { title: action.args.title, content: action.args.content },
+        });
+        return { success: true, message: `Saved note “${action.args.title}” in your private Productivity Hub.` };
+      } catch (error) {
+        return { success: false, message: error instanceof Error ? error.message : 'Could not save note.' };
+      }
+    }
+    case 'list_calendar_events': {
+      try {
+        const params = new URLSearchParams();
+        if (action.args.from) params.set('from', action.args.from);
+        if (action.args.to) params.set('to', action.args.to);
+        const suffix = params.toString() ? `?${params.toString()}` : '';
+        const result = await privateApiRequest<{ events: Array<{ summary: string; start?: string | null; end?: string | null }> }>(`google/calendar/events${suffix}`);
+        const events = (result.events || []).slice(0, 15);
+        const summary = events.length
+          ? events.map((event, index) => `${index + 1}. ${event.summary} — ${event.start ? new Date(event.start).toLocaleString() : 'date not set'}`).join('; ')
+          : 'There are no matching events in your Google Calendar.';
+        return { success: true, message: summary };
+      } catch (error) {
+        return { success: false, message: error instanceof Error ? error.message : 'Could not read Google Calendar.' };
+      }
+    }
+    case 'create_calendar_event': {
+      const event = action.args;
+      if (!window.confirm(`Create “${event.summary}” in Google Calendar?\nStart: ${new Date(event.start).toLocaleString()}\nEnd: ${new Date(event.end).toLocaleString()}`)) {
+        return { success: false, message: 'Google Calendar event creation was cancelled.' };
+      }
+      try {
+        await privateApiRequest('google/calendar/events', {
+          method: 'POST',
+          body: { summary: event.summary, description: event.description, start: event.start, end: event.end },
+        });
+        return { success: true, message: `Created “${event.summary}” in Google Calendar.` };
+      } catch (error) {
+        return { success: false, message: error instanceof Error ? error.message : 'Could not create Google Calendar event.' };
+      }
+    }
+    case 'create_gmail_draft': {
+      try {
+        const result = await privateApiRequest<{ draft: { id: string } }>('google/gmail/drafts', {
+          method: 'POST',
+          body: { to: action.args.to, subject: action.args.subject, body: action.args.body },
+        });
+        return { success: true, message: `Created a Gmail draft to ${action.args.to} with subject “${action.args.subject}”. Draft ID: ${result.draft.id}. It has not been sent.` };
+      } catch (error) {
+        return { success: false, message: error instanceof Error ? error.message : 'Could not create Gmail draft.' };
+      }
+    }
+    case 'send_gmail_draft': {
+      if (!window.confirm('Send this Gmail draft now? This will send a real email and cannot be undone.')) {
+        return { success: false, message: 'Gmail draft send was cancelled. The draft remains in Gmail.' };
+      }
+      try {
+        await privateApiRequest('google/gmail/send', {
+          method: 'POST',
+          body: { draftId: action.args.draft_id, confirmed: true },
+        });
+        return { success: true, message: 'Sent the Gmail draft after your confirmation.' };
+      } catch (error) {
+        return { success: false, message: error instanceof Error ? error.message : 'Could not send the Gmail draft.' };
+      }
+    }
+    case 'save_approved_memory': {
+      if (!window.confirm(`Save this memory in Mini Alexa?\n\n${action.args.key}: ${action.args.value}`)) {
+        return { success: false, message: 'Memory save was not approved.' };
+      }
+      try {
+        await privateApiRequest('memory', {
+          method: 'POST',
+          body: { key: action.args.key, value: action.args.value, approved: true },
+        });
+        return { success: true, message: `Saved the approved memory “${action.args.key}”. You can review or delete it in Workspace → Memory.` };
+      } catch (error) {
+        return { success: false, message: error instanceof Error ? error.message : 'Could not save memory.' };
+      }
+    }
     case 'browser_active_tab':
     case 'browser_list_tabs':
     case 'browser_close_tab':
