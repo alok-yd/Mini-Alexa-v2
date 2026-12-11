@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   Brain, CalendarClock, Check, ClipboardList, FileText,
@@ -7,6 +7,8 @@ import {
 import {
   clearPrivateApiToken, getPrivateApiToken, privateApiRequest, savePrivateApiToken,
 } from '../services/privateApi';
+import { executeClientAction } from '../services/actionExecutor';
+import type { ClientActionCallbacks } from '../services/actionExecutor';
 import './ProductivityPanel.css';
 
 type Task = {
@@ -17,6 +19,18 @@ type Note = { id: string; title: string; content: string; category: string; tags
 type Reminder = { id: string; task: string; due_at: string; status: string };
 type Memory = { id: string; memory_key: string; memory_value: string; updated_at: string };
 type SavedWorkflow = { id: string; name: string; description: string; definition: { steps?: unknown[] } };
+type WorkflowStep = {
+  id: string; action: string; args: Record<string, unknown>;
+  depends_on: string[]; retries: number; continue_on_error: boolean;
+};
+type WorkflowStepResult = {
+  id: string; action: string; status: 'success' | 'failed' | 'skipped';
+  attempts: number; message: string;
+};
+type WorkflowExecution = {
+  id: string; status: string; started_at: string; completed_at?: string | null;
+  step_results: WorkflowStepResult[];
+};
 
 type Tab = 'tasks' | 'notes' | 'reminders' | 'memory' | 'workflows' | 'google';
 type GoogleStatus = { connected: boolean; configured: boolean; email?: string };
@@ -28,7 +42,10 @@ function formatDate(value?: string | null): string {
   return Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Invalid date';
 }
 
-export function ProductivityPanel({ onClose }: { onClose: () => void }) {
+type ProductivityPanelProps = { onClose: () => void } & ClientActionCallbacks;
+
+export function ProductivityPanel({ onClose, onYouTubeSearch, onMediaControl, onActionLink }: ProductivityPanelProps) {
+  const cancelWorkflowRef = useRef(false);
   const [token, setToken] = useState(getPrivateApiToken());
   const [connected, setConnected] = useState(false);
   const [tab, setTab] = useState<Tab>('tasks');
@@ -60,7 +77,10 @@ export function ProductivityPanel({ onClose }: { onClose: () => void }) {
   const [memoryApproved, setMemoryApproved] = useState(false);
   const [workflowName, setWorkflowName] = useState('');
   const [workflowDescription, setWorkflowDescription] = useState('');
-  const [workflowSteps, setWorkflowSteps] = useState('[\n  { "id": "step-1", "type": "manual", "description": "Review before running" }\n]');
+  const [workflowSteps, setWorkflowSteps] = useState('[\\n  { "id": "step-1", "action": "list_tasks", "args": {} }\\n]');
+  const [workflowRunningId, setWorkflowRunningId] = useState<string | null>(null);
+  const [workflowResults, setWorkflowResults] = useState<Record<string, WorkflowStepResult[]>>({});
+  const [workflowHistory, setWorkflowHistory] = useState<Record<string, WorkflowExecution[]>>({});
 
   const loadData = useCallback(async () => {
     if (!getPrivateApiToken()) return;
