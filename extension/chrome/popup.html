@@ -18,6 +18,13 @@
   <p>Grant access only to the website tab you choose. Mini Alexa cannot read other sites until you authorize them here.</p>
   <button id="authorize">Authorize this tab</button>
   <div class="state" id="state" role="status">Checking current tab…</div>
+  <hr style="border:0;border-top:1px solid #334155;margin:18px 0">
+  <h1 style="font-size:14px">Desktop companion pairing</h1>
+  <p>Paste the token shown in the Windows Tauri companion. It is stored locally in this extension.</p>
+  <input id="desktop-token" type="password" autocomplete="off" placeholder="64-character pairing token" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;background:#0b1220;color:white;border:1px solid #475569;margin-bottom:8px">
+  <button id="save-desktop">Pair desktop companion</button>
+  <button id="clear-desktop" style="margin-top:7px;background:#344256">Remove desktop pairing</button>
+  <div class="state" id="desktop-state" role="status">Desktop companion is not paired.</div>
   <script src="popup.js"></script>
 </body>
 </html>
