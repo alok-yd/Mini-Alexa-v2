@@ -16,7 +16,7 @@ export interface ActionExecutionResult {
   data?: Record<string, unknown>;
 }
 
-function requestExtension(action: string, args: Record<string, unknown> = {}): Promise<ActionExecutionResult> {
+function requestExtension(action: string, args: Record<string, unknown> = {}, timeoutMs = 8_000): Promise<ActionExecutionResult> {
   return new Promise((resolve) => {
     const requestId = crypto.randomUUID();
     let finished = false;
@@ -38,7 +38,7 @@ function requestExtension(action: string, args: Record<string, unknown> = {}): P
     const timeout = window.setTimeout(() => finish({
       success: false,
       message: 'The Mini Alexa browser extension did not respond. Install it and authorize a website tab from its popup.',
-    }), 1_800);
+    }), timeoutMs);
     window.addEventListener('message', listener);
     window.postMessage({
       source: 'mini-alexa-app',
@@ -61,7 +61,7 @@ export async function executeClientAction(
 
   switch (action.name) {
     case 'open_url': {
-      const extensionResult = await requestExtension('open_url', action.args);
+      const extensionResult = await requestExtension('open_url', action.args, 1_500);
       if (extensionResult.success) return extensionResult;
       const url = action.args.url;
       const label = new URL(url).hostname;
